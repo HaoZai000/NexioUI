@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -91,6 +93,62 @@ fun IconButton(
     enabled: Boolean = true,
     fill: GlassFill = ThemeFill,
     tone: GlassTone = BrightTone,
+) {
+    val tint = when {
+        iconTint != Color.Unspecified -> iconTint
+        NexioTheme.isDark -> Color.White.copy(alpha = 0.85f)
+        else -> Color.Black.copy(alpha = 0.85f)
+    }
+    IconButton(
+        onClick = onClick,
+        backdrop = backdrop,
+        contentDescription = contentDescription,
+        modifier = modifier,
+        buttonHeight = buttonHeight,
+        highlightRadiusScale = highlightRadiusScale,
+        backdropAlpha = backdropAlpha,
+        shadowAlpha = shadowAlpha,
+        containerColor = containerColor,
+        performHapticFeedback = performHapticFeedback,
+        enabled = enabled,
+        fill = fill,
+        tone = tone,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier
+                .size(iconSize)
+                .offset(iconOffset.x, iconOffset.y),
+            tint = tint,
+        )
+    }
+}
+
+/**
+ * 内容槽版本：图标由 [content] 自己画，仍在按钮的形变图层内。
+ *
+ * 图标需要做旋转、交叉淡入等动画时用这个重载；直接画在按钮外面会跟不上拖动拉伸。
+ *
+ * @param contentDescription 无障碍描述；挂在内容槽上，[content] 内部的图标不必重复设置。
+ */
+@Composable
+fun IconButton(
+    onClick: () -> Unit,
+    backdrop: GlassBackdrop,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    buttonHeight: Dp = IconButtonDefaults.ButtonHeight,
+    /** 按压高光相对默认半径的倍率（1f 为默认大小）。 */
+    highlightRadiusScale: Float = 1f,
+    backdropAlpha: Float = 1f,
+    shadowAlpha: Float = 1f,
+    containerColor: Color = Color.Unspecified,
+    performHapticFeedback: Boolean = true,
+    enabled: Boolean = true,
+    fill: GlassFill = ThemeFill,
+    tone: GlassTone = BrightTone,
+    content: @Composable () -> Unit,
 ) {
     val animationScope = rememberCoroutineScope()
     val hapticFeedback = LocalHapticFeedback.current
@@ -234,22 +292,22 @@ fun IconButton(
                         onClick()
                     },
                 )
+                // 描述挂在点击节点上，读屏只报一次；内容槽里的图标不要再写描述。
+                .then(
+                    if (contentDescription != null) {
+                        Modifier.semantics { this.contentDescription = contentDescription }
+                    } else {
+                        Modifier
+                    },
+                )
                 .zIndex(1f),
         )
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
+        Box(
             modifier = Modifier
-                .size(iconSize)
-                .offset(iconOffset.x, iconOffset.y)
                 .zIndex(2f),
-            tint = if (iconTint != Color.Unspecified) {
-                iconTint
-            } else if (isLightTheme) {
-                Color.Black.copy(alpha = 0.85f)
-            } else {
-                Color.White.copy(alpha = 0.85f)
-            },
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
+        }
     }
 }

@@ -155,28 +155,3 @@ half4 main(float2 coord) {
     return sum / wsum;
 }
 """
-
-/**
- * 假渐进的淡出 pass：单次 `content.eval`、零循环，跟 [PROGRESSIVE_BLUR_SHADER] 的 32 tap
- * 不是一个量级。
- *
- * 它接在 `blur()` 之后组成同一条 RenderEffect 链，于是淡出不再需要额外一层
- * `CompositingStrategy.Offscreen` + `drawRect(DstIn)`。
- */
-internal const val PROGRESSIVE_FADE_SHADER = """
-uniform shader content;
-uniform float2 contentSize;
-uniform float fadeStart;
-uniform float hold;
-uniform float midAlpha;
-
-half4 main(float2 coord) {
-    half4 color = content.eval(coord);
-    float t = clamp(coord.y / max(contentSize.y, 1.0), 0.0, 1.0);
-    float holdEnd = fadeStart * hold;
-    float head = mix(1.0, midAlpha,
-        clamp((t - holdEnd) / max(fadeStart - holdEnd, 0.0001), 0.0, 1.0));
-    float tail = 1.0 - clamp((t - fadeStart) / max(1.0 - fadeStart, 0.0001), 0.0, 1.0);
-    return color * (head * tail);
-}
-"""

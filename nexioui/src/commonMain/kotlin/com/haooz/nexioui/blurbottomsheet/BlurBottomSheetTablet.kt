@@ -78,6 +78,8 @@ import kotlinx.coroutines.launch
  * @param startAction 标题栏左侧操作按钮
  * @param endAction 标题栏右侧操作按钮
  * @param onSheetContentBackdropCreated 内容采样层创建回调
+ * @param contentRecordKey 内容采样层指纹：不变时跳过重录，null 每帧重录；必须覆盖所有改内容的因素
+ * @param contentMustRecord 内容采样层的补充录制条件（如内容滚动、流式输出进行中）
  * @param content 内容区域
  */
 @Composable
@@ -93,6 +95,8 @@ fun BlurBottomSheetTablet(
     startAction: @Composable (() -> Unit)? = null,
     endAction: @Composable (() -> Unit)? = null,
     onSheetContentBackdropCreated: ((GlassBackdrop?) -> Unit)? = null,
+    contentRecordKey: Any? = null,
+    contentMustRecord: (() -> Boolean)? = null,
     content: @Composable () -> Unit,
 ) {
     val visibleState = remember { mutableStateOf(show) }
@@ -120,6 +124,8 @@ fun BlurBottomSheetTablet(
             startAction = startAction,
             endAction = endAction,
             onSheetContentBackdropCreated = onSheetContentBackdropCreated,
+            contentRecordKey = contentRecordKey,
+            contentMustRecord = contentMustRecord,
             content = content,
         )
     }
@@ -139,6 +145,8 @@ private fun BlurBottomSheetTabletContent(
     startAction: @Composable (() -> Unit)? = null,
     endAction: @Composable (() -> Unit)? = null,
     onSheetContentBackdropCreated: ((GlassBackdrop?) -> Unit)? = null,
+    contentRecordKey: Any? = null,
+    contentMustRecord: (() -> Boolean)? = null,
     content: @Composable () -> Unit,
 ) {
     val animationProgress = remember { Animatable(0f) }
@@ -355,7 +363,11 @@ private fun BlurBottomSheetTabletContent(
                             .sheetTopOpacityMask(82.dp) { shadowAlpha.value }
                             .then(
                                 if (sheetBackdropMounted) {
-                                    Modifier.layerBackdrop(sheetContentBackdrop)
+                                    Modifier.layerBackdrop(
+                                        sheetContentBackdrop,
+                                        recordKey = contentRecordKey,
+                                        mustRecord = contentMustRecord,
+                                    )
                                 } else {
                                     Modifier
                                 },

@@ -10,10 +10,10 @@ package com.haooz.nexioui.progressiveblurtopbar
 private const val MIRROR_GAIN = 2.5f
 
 /** 主 pass 采样点数。加它能降噪，但成本线性上升 */
-private const val BLUR_TAPS = 32
+private const val BLUR_TAPS = 24
 
 /** denoise pass 采样点数（黄金角递推，点数不能是 8 的倍数，否则会转回原点重复） */
-private const val DENOISE_TAPS = 12
+private const val DENOISE_TAPS = 9
 
 /** denoise 环半径相对模糊半径的比例：必须够到主 pass 的样本间距（≈radius/3），否则只是磨细 */
 private const val DENOISE_RADIUS_RATIO = 0.3f
@@ -132,7 +132,7 @@ half4 main(float2 coord) {
     }
     float t = clamp(local.y / max(contentSize.y, 1.0), 0.0, 1.0);
     float r = maxRadius * (1.0 - smoothstep(0.0, 1.0, t)) * $DENOISE_RADIUS_RATIO;
-    if (r < 0.4) {
+    if (r < 2.5) {
         return content.eval(coord);
     }
     half4 sum = content.eval(coord) * half4(2.0);

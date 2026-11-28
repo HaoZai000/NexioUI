@@ -55,7 +55,7 @@ private val NoSampleTrack: () -> Float = { 0f }
 private val FullMaskAlpha: () -> Float = { 1f }
 
 /** 顶部最大模糊半径（dp）：糊带的半径从这里随 Y 收到 0。AGSL 分支沿用。 */
-private val BlurMaxRadius = 12.dp
+private val BlurMaxRadius = 10.8.dp
 
 // 以下常量 1:1 取自原项目 CouiTopAppBarDefaults（COUI 原生顶栏 TopAppBarSurface）。
 private val CouiFadeHeight = 96.dp

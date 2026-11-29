@@ -1,5 +1,5 @@
 // NexioUI：可复用的 Compose Multiplatform 控件库。
-// 所有控件实现在 commonMain，Android / JVM / iOS / 鸿蒙共用同一份源码。
+// 所有实现位于 commonMain，Android / JVM / iOS / 鸿蒙共用同一份源码。
 
 group = "com.haooz.nexioui"
 version = "0.1.2"
@@ -12,8 +12,7 @@ plugins {
     `maven-publish`
 }
 
-// JitPack 等 Linux 构建机无法编译 Kotlin/Native 的 iOS 目标：
-// 传 -Pnexioui.ios=false 时只发布 android / jvm。
+// JitPack 的 Linux 构建机无法编译 Kotlin/Native：-Pnexioui.ios=false 时只发布 android / jvm。
 val buildIos = providers.gradleProperty("nexioui.ios").getOrElse("true").toBoolean()
 
 kotlin {
@@ -29,7 +28,7 @@ kotlin {
     }
 
     sourceSets {
-        // 桌面 / iOS 共用 Skia 后端；Android 使用原生 Canvas 实现。
+        // 桌面 / iOS 共用 Skiko 后端；Android 使用原生 Canvas。
         val skikoMain by creating {
             dependsOn(commonMain.get())
         }
@@ -45,9 +44,7 @@ kotlin {
             api(compose.foundation)
             api(compose.ui)
             api(compose.material3)
-            // 柔光 / 液态玻璃材质的唯一实现来源
             api(libs.softglass)
-            // 返回键与预测性返回手势（OverlayDialog 跟手动画）
             implementation(libs.navigationevent.compose)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.datetime)
@@ -61,7 +58,7 @@ kotlin {
     }
 }
 
-// JitPack 通过 maven-publish 的产物发布，实际坐标由仓库推导：
+// JitPack 通过 maven-publish 产物发布：
 // com.github.HaoZai000.NexioUI:nexioui:<tag>
 publishing {
     publications.withType<org.gradle.api.publish.maven.MavenPublication>().configureEach {

@@ -21,7 +21,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // 柔光玻璃材质库（独立仓库，tag 触发 JitPack 构建）
         maven("https://jitpack.io") {
             content { includeGroupByRegex("com\\.github\\.HaoZai000.*") }
         }
@@ -31,7 +30,7 @@ dependencyResolutionManagement {
 rootProject.name = "nexioui"
 include(":nexioui")
 
-// 本地存在 softglass 源码时直接编源码，改库即改即测；没有源码时回落到 JitPack 坐标。
+// 本地有 SoftGlass 源码时走复合构建，否则回落到 JitPack 坐标。
 val softglassSource = file("../softglass")
 if (softglassSource.resolve("build.gradle.kts").exists()) {
     includeBuild(softglassSource) {

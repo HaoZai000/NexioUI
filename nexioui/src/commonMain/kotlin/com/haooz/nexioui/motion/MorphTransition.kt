@@ -34,12 +34,8 @@ import com.haooz.nexioui.window.ScreenCornerRadiiPx
 import com.haooz.nexioui.window.toShape
 import kotlin.math.abs
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-// 「卡片 ⇄ 全屏」连贯形变：源卡片与目标页共用一套几何，展开/收起都从卡片位置连续过渡。
-//
-// 三条进度：animProgress 驱动裁切高度与快照/内容透明度，animTransY 驱动位移曲线，
-// scaleProgress 驱动缩放。预测性返回手势单独驱动缩放与锚点。
 
 /** 展开：前快后慢。 */
 private val OpenEase = OobeQuartOutEasing
@@ -64,20 +60,30 @@ private const val EDGE_LEFT = 0
 private const val EDGE_RIGHT = 1
 private const val EDGE_NONE = 2
 
-private const val OPEN_MILLIS = 580
-private const val OPEN_TRANS_MILLIS = 520
-private const val EXIT_MILLIS = 340
-private const val EXIT_TRANS_MILLIS = 340
+/** 页面展开时长。 */
+const val MORPH_OPEN_MILLIS = 580
+/** 展开时的位移时长（比缩放略快，卡片先到位）。 */
+const val MORPH_OPEN_TRANS_MILLIS = 520
+/** 页面收起时长。 */
+const val MORPH_EXIT_MILLIS = 340
+/** 收起时的位移时长。 */
+const val MORPH_EXIT_TRANS_MILLIS = 340
 
 /** 预测返回松手后的回弹 / 放开锚点时长。 */
-private const val GESTURE_SETTLE_MILLIS = 180
-private const val GESTURE_RELEASE_MILLIS = 140
+const val MORPH_GESTURE_SETTLE_MILLIS = 180
+const val MORPH_GESTURE_RELEASE_MILLIS = 140
 
 /** 认为页面已回到全屏的缩放阈值。 */
 private const val FULL_SCALE_EPSILON = 0.999f
 
 /** 形变背景快照的收缩比例（1 = 原尺寸）。 */
 const val MORPH_BACKGROUND_SHRINK = 0.9f
+
+/** 背景快照缩放的展开时长。*/
+const val MORPH_BACKGROUND_SCALE_OPEN_MILLIS = 760
+
+/** 背景快照缩放的收起时长。 */
+const val MORPH_BACKGROUND_SCALE_EXIT_MILLIS = 520
 
 /** 「纵深」转场的背景压暗峰值：黑幕 alpha = 进度 × 它。 */
 const val MORPH_BACKGROUND_DIM = 0.5f
@@ -243,12 +249,12 @@ fun rememberMorphTransition(
         scope.launch {
             if (gestureBackProgress.value > 0f) {
                 coroutineScope {
-                    launch { scaleProgress.animateTo(1f, tween(GESTURE_SETTLE_MILLIS)) }
-                    launch { gestureBackProgress.animateTo(0f, tween(GESTURE_SETTLE_MILLIS)) }
-                    launch { centerLock.animateTo(0f, tween(GESTURE_SETTLE_MILLIS)) }
+                    launch { scaleProgress.animateTo(1f, tween(MORPH_GESTURE_SETTLE_MILLIS)) }
+                    launch { gestureBackProgress.animateTo(0f, tween(MORPH_GESTURE_SETTLE_MILLIS)) }
+                    launch { centerLock.animateTo(0f, tween(MORPH_GESTURE_SETTLE_MILLIS)) }
                 }
             } else {
-                centerLock.animateTo(0f, tween(GESTURE_SETTLE_MILLIS))
+                centerLock.animateTo(0f, tween(MORPH_GESTURE_SETTLE_MILLIS))
             }
         }
     }
@@ -269,12 +275,15 @@ fun rememberMorphTransition(
         scope.launch {
             coroutineScope {
                 // 缩放中心从屏幕中心平滑过渡回卡片锚点，形变位移随之接管
-                launch { gestureBackProgress.animateTo(0f, tween(GESTURE_RELEASE_MILLIS)) }
-                launch { centerLock.animateTo(0f, tween(GESTURE_RELEASE_MILLIS)) }
-                launch { scaleProgress.animateTo(0f, tween(EXIT_MILLIS, easing = ExitEase)) }
-                launch { animProgress.animateTo(0f, tween(EXIT_MILLIS, easing = ExitEase)) }
-                launch { animTransY.animateTo(0f, tween(EXIT_TRANS_MILLIS, easing = TransExitEase)) }
+                launch { gestureBackProgress.animateTo(0f, tween(MORPH_GESTURE_RELEASE_MILLIS)) }
+                launch { centerLock.animateTo(0f, tween(MORPH_GESTURE_RELEASE_MILLIS)) }
+                launch { scaleProgress.animateTo(0f, tween(MORPH_EXIT_MILLIS, easing = ExitEase)) }
+                launch { animProgress.animateTo(0f, tween(MORPH_EXIT_MILLIS, easing = ExitEase)) }
+                launch { animTransY.animateTo(0f, tween(MORPH_EXIT_TRANS_MILLIS, easing = TransExitEase)) }
             }
+            // 背景快照缩放收得比页面慢：等它也回位再回调，宿主撤层时不会露出未回位的背景
+            val backgroundTail = MORPH_BACKGROUND_SCALE_EXIT_MILLIS - MORPH_EXIT_MILLIS
+            if (backgroundTail > 0) delay(backgroundTail.toLong())
             onBeforeFinish?.invoke()
             currentOnBack()
         }
@@ -349,9 +358,9 @@ fun rememberMorphTransition(
         if (!autoStart) return@LaunchedEffect
         // 等一帧让静态首帧完整上屏，再从下一帧开始播放
         withFrameNanos { }
-        launch { scaleProgress.animateTo(1f, tween(OPEN_MILLIS, easing = OpenEase)) }
-        launch { animProgress.animateTo(1f, tween(OPEN_MILLIS, easing = OpenEase)) }
-        launch { animTransY.animateTo(1f, tween(OPEN_TRANS_MILLIS, easing = TransOpenEase)) }
+        launch { scaleProgress.animateTo(1f, tween(MORPH_OPEN_MILLIS, easing = OpenEase)) }
+        launch { animProgress.animateTo(1f, tween(MORPH_OPEN_MILLIS, easing = OpenEase)) }
+        launch { animTransY.animateTo(1f, tween(MORPH_OPEN_TRANS_MILLIS, easing = TransOpenEase)) }
     }
 
     val animState = remember {

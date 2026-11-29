@@ -329,10 +329,9 @@ private class NexioOverscrollEffectNode(
         if (density == cachedDensity && windowInfo == cachedWindowInfo) return
         cachedDensity = density
         cachedWindowInfo = windowInfo
-        with(density) {
-            effect.scrollRangeV = windowInfo.containerDpSize.height.toPx()
-            effect.scrollRangeH = windowInfo.containerDpSize.width.toPx()
-        }
+        // containerDpSize 要 CMP 1.10+；containerSize 本身就是像素，口径一致
+        effect.scrollRangeV = windowInfo.containerSize.height.toFloat()
+        effect.scrollRangeH = windowInfo.containerSize.width.toFloat()
     }
 
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {

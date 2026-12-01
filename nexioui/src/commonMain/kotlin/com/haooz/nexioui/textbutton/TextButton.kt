@@ -59,6 +59,8 @@ private const val LIVE_TEXT_BUTTON_GLASS_KEY = "NexioSoftGlassLiveTextButton"
  * @param enabled 是否可点击。
  * @param minHeight 最小高度。
  * @param primary 主按钮使用主题色，次按钮使用中性底色。
+ * @param fillColor 显式指定玻璃着色；非空时覆盖 primary / 中性色的填充。
+ * @param textColor 显式指定文案颜色；非空时覆盖按 primary 推导的文字色。
  */
 @Composable
 fun TextButton(
@@ -69,6 +71,8 @@ fun TextButton(
     enabled: Boolean = true,
     minHeight: Dp = TextButtonDefaults.MinHeight,
     primary: Boolean = true,
+    fillColor: Color? = null,
+    textColor: Color? = null,
 ) {
     val animationScope = rememberCoroutineScope()
     val hapticFeedback = LocalHapticFeedback.current
@@ -82,7 +86,10 @@ fun TextButton(
     }
     val interactionSource = remember { MutableInteractionSource() }
 
-    val resolvedContainerColor = if (primary) {
+    val resolvedContainerColor = if (fillColor != null) {
+        // 显式着色由调用方决定透明度（淡色按钮直接传带 alpha 的颜色）
+        fillColor
+    } else if (primary) {
         if (isLightTheme) {
             colorScheme.primary.copy(alpha = NexioMaterial.solidSurfaceAlpha(0.72f))
         } else {
@@ -93,15 +100,16 @@ fun TextButton(
     } else {
         colorScheme.surfaceContainer.copy(alpha = NexioMaterial.solidSurfaceAlpha(0.84f))
     }
-    val textColor = if (primary) {
+    val resolvedTextColor = textColor ?: if (primary) {
         Color.White
     } else if (isLightTheme) {
         Color.Black.copy(alpha = 0.85f)
     } else {
         Color.White.copy(alpha = 0.85f)
     }
-    val shadowColor = if (primary) colorScheme.primary else colorScheme.onSurface
-    val shadowAlpha = 0.4f
+    // 显式着色按钮用极淡的黑色投影（0.06）；普通按钮仍走主题色 / onSurface。
+    val shadowColor = if (fillColor != null) Color.Black else if (primary) colorScheme.primary else colorScheme.onSurface
+    val shadowAlpha = if (fillColor != null) 0.06f else 0.4f
 
     val buttonShape: Shape = remember { ContinuousCapsule() }
     val buttonShapeBlock: () -> Shape = remember { { buttonShape } }
@@ -109,7 +117,11 @@ fun TextButton(
     val glassEffectsOn = NexioMaterial.glassEffectsEnabled()
     val buttonGlassStyle = NexioMaterial.chromeGlassStyle(
         isDark = !isLightTheme,
-        fill = if (primary) CustomizeFill(colorScheme.primary) else ThemeFill,
+        fill = when {
+            fillColor != null -> CustomizeFill(fillColor)
+            primary -> CustomizeFill(colorScheme.primary)
+            else -> ThemeFill
+        },
         tone = BrightTone,
     )
     // drawBackdrop 按引用比较 shape / effects / onDrawSurface，lambda 每帧新建会重录采样层。
@@ -225,7 +237,7 @@ fun TextButton(
                 text = text,
                 style = NexioTheme.textStyles.button,
                 fontWeight = FontWeight.Medium,
-                color = textColor.copy(alpha = if (enabled) 1f else 0.4f),
+                color = resolvedTextColor.copy(alpha = if (enabled) 1f else 0.4f),
                 // 父级对齐在测量期不可见，必须显式居中，避免文案变长时先贴左再滑回。
                 textAlign = TextAlign.Center,
             )

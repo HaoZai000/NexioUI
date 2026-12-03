@@ -17,8 +17,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -27,11 +25,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -43,18 +38,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -71,6 +61,7 @@ import com.haooz.nexioui.internal.drawBlurredPathShadow
 import com.haooz.nexioui.internal.hasFocusReassignBug
 import com.haooz.nexioui.material.LocalMaterialNoneEnabled
 import com.haooz.nexioui.material.NexioMaterial
+import com.haooz.nexioui.nativetextfield.NativeTextField
 import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
@@ -272,7 +263,6 @@ fun InputField(
     textStyle: TextStyle? = null,
     leadingIcon: @Composable (() -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
-    interactionSource: MutableInteractionSource? = null,
     backdrop: GlassBackdrop? = null,
     backdropAlpha: Float = 1f,
     shadowAlpha: Float = 0f,
@@ -287,7 +277,6 @@ fun InputField(
     val currentOnQueryChange by rememberUpdatedState(onQueryChange)
     val currentOnSearch by rememberUpdatedState(onSearch)
     val currentOnExpandedChange by rememberUpdatedState(onExpandedChange)
-    val internalInteractionSource = interactionSource ?: remember { MutableInteractionSource() }
     val capsuleShape = ContinuousCapsule()
     val glassBlur = NexioMaterial.glassBlurDp()
     val materialNone = LocalMaterialNoneEnabled.current
@@ -334,18 +323,11 @@ fun InputField(
         }
     }
 
-    val focused = internalInteractionSource.collectIsFocusedAsState().value
-    val focusRequester = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
     val textAlpha = remember { Animatable(1f) }
-
-    val textColor = LocalContentColor.current
     val inputTextStyle = NexioTheme.textStyles.main
         .copy(fontWeight = FontWeight.Medium)
         .merge(textStyle)
-        .copy(color = textColor)
 
-    val cursorBrush = SolidColor(NexioTheme.colorScheme.primary)
     val labelText by remember(query, expanded, label) {
         derivedStateOf { if (!(query.isNotEmpty() || expanded)) label else "" }
     }
@@ -358,161 +340,155 @@ fun InputField(
         Modifier.pointerInput(Unit) { detectTapGestures { currentOnExpandedChange(true) } }
     }
 
-    BasicTextField(
-        value = query,
-        onValueChange = currentOnQueryChange,
+    val isLightTheme = resolveIsLightTheme()
+    val containerColor = if (isLightTheme) {
+        Color(0xFFFAFAFA).copy(if (materialNone) 1f else 0.76f)
+    } else {
+        Color(0xFF242424).copy(if (materialNone) 1f else 0.84f)
+    }
+    val shadowColor = if (isLightTheme) Color(0x12000000) else Color(0x20000000)
+    val containerGlassStyle = remember(glassBlur, glassEffectsOn, isLightTheme) {
+        NexioMaterial.chromeGlassStyle(
+            isDark = !isLightTheme,
+            fill = ThemeFill,
+        )
+    }
+    // drawBackdrop 按引用比较 effects：每帧新建会重新录制采样层
+    val containerEffects: GlassEffectScope.() -> Unit =
+        remember(glassBlur, glassEffectsOn, containerGlassStyle) {
+            {
+                if (glassEffectsOn) {
+                    blur(glassBlur.dp.toPx())
+                    runtimeShaderEffect(
+                        key = SOFT_GLASS_SEARCH_KEY,
+                        shaderString = SOFT_GLASS_LIVE_SHADER,
+                        uniformShaderName = "content",
+                    ) {
+                        applySoftGlass(
+                            style = containerGlassStyle,
+                            width = size.width,
+                            height = size.height,
+                        )
+                    }
+                }
+            }
+        }
+
+    Box(
         modifier = modifier
             .then(expandOnTapModifier)
-            .focusRequester(focusRequester)
-            .onFocusChanged { if (it.isFocused) currentOnExpandedChange(true) }
-            .semantics {
-                onClick {
-                    focusRequester.requestFocus()
-                    true
-                }
-            },
-        enabled = enabled && workaroundEnabled,
-        singleLine = true,
-        textStyle = inputTextStyle,
-        cursorBrush = cursorBrush,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { currentOnSearch(query) }),
-        interactionSource = internalInteractionSource,
-        decorationBox = { innerTextField ->
-            val isLightTheme = resolveIsLightTheme()
-            val containerColor = if (isLightTheme) {
-                Color(0xFFFAFAFA).copy(if (materialNone) 1f else 0.76f)
-            } else {
-                Color(0xFF242424).copy(if (materialNone) 1f else 0.84f)
-            }
-            val shadowColor = if (isLightTheme) Color(0x12000000) else Color(0x20000000)
-            val containerGlassStyle = remember(glassBlur, glassEffectsOn, isLightTheme) {
-                NexioMaterial.chromeGlassStyle(
-                    isDark = !isLightTheme,
-                    fill = ThemeFill,
-                )
-            }
-            // drawBackdrop 按引用比较 effects：每帧新建会重新录制采样层
-            val containerEffects: GlassEffectScope.() -> Unit =
-                remember(glassBlur, glassEffectsOn, containerGlassStyle) {
-                    {
-                        if (glassEffectsOn) {
-                            blur(glassBlur.dp.toPx())
-                            runtimeShaderEffect(
-                                key = SOFT_GLASS_SEARCH_KEY,
-                                shaderString = SOFT_GLASS_LIVE_SHADER,
-                                uniformShaderName = "content",
-                            ) {
-                                applySoftGlass(
-                                    style = containerGlassStyle,
-                                    width = size.width,
-                                    height = size.height,
-                                )
+            .then(
+                if (backdrop != null) {
+                    Modifier.drawBehind {
+                        if (shadowAlpha > 0.01f) {
+                            val maxBlurRadius = 10f * density
+                            val blurRadius = maxBlurRadius * shadowAlpha
+                            val composePath = Path().apply {
+                                val outline = capsuleShape.createOutline(size, layoutDirection, this@drawBehind)
+                                when (outline) {
+                                    is Outline.Rounded -> addRoundRect(outline.roundRect)
+                                    is Outline.Generic -> addPath(outline.path)
+                                    is Outline.Rectangle -> addRect(outline.rect)
+                                }
                             }
+                            drawBlurredPathShadow(
+                                path = composePath,
+                                color = shadowColor,
+                                blurRadius = blurRadius.coerceAtLeast(0.1f),
+                            )
                         }
                     }
-                }
-
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (backdrop != null) {
             Box(
-                modifier = Modifier.then(
-                    if (backdrop != null) {
-                        Modifier.drawBehind {
-                            if (shadowAlpha > 0.01f) {
-                                val maxBlurRadius = 10f * density
-                                val blurRadius = maxBlurRadius * shadowAlpha
-                                val composePath = Path().apply {
-                                    val outline = capsuleShape.createOutline(size, layoutDirection, this@drawBehind)
-                                    when (outline) {
-                                        is Outline.Rounded -> addRoundRect(outline.roundRect)
-                                        is Outline.Generic -> addPath(outline.path)
-                                        is Outline.Rectangle -> addRect(outline.rect)
-                                    }
-                                }
-                                drawBlurredPathShadow(
-                                    path = composePath,
-                                    color = shadowColor,
-                                    blurRadius = blurRadius.coerceAtLeast(0.1f),
-                                )
-                            }
-                        }
-                    } else {
-                        Modifier
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawBackdrop(
+                        backdrop = backdrop,
+                        shadow = null,
+                        shape = { capsuleShape },
+                        effects = containerEffects,
+                        layerBlock = { alpha = backdropAlpha },
+                        onDrawSurface = {},
+                    ),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .background(
+                    color = when {
+                        materialNone -> containerColor
+                        glassEffectsOn -> NexioTheme.colorScheme.surfaceContainerHigh
+                            .copy(alpha = 1f - backdropAlpha.coerceIn(0f, 1f))
+                        backdrop != null -> lerp(
+                            NexioTheme.colorScheme.surfaceContainerHigh,
+                            containerColor,
+                            backdropAlpha,
+                        )
+                        else -> NexioTheme.colorScheme.surfaceContainerHigh
                     },
-                ),
+                    shape = capsuleShape,
+                )
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            actualLeadingIcon()
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = SearchBarDefaults.InputFieldMinHeight),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (backdrop != null) {
-                    Box(
+                val mergedLabelStyle = remember(textStyle) {
+                    TextStyle(
+                        fontSize = SearchBarDefaults.InputFieldFontSize,
+                        fontWeight = FontWeight.Medium,
+                    ).merge(textStyle)
+                }
+                NexioText(
+                    text = labelText,
+                    style = mergedLabelStyle,
+                    color = NexioTheme.colorScheme.onSurfaceContainerHigh,
+                )
+                Box(modifier = Modifier.graphicsLayer { alpha = textAlpha.value }) {
+                    // 胶囊外壳自己画玻璃，输入区只负责文字
+                    NativeTextField(
+                        value = query,
+                        onValueChange = currentOnQueryChange,
                         modifier = Modifier
-                            .matchParentSize()
-                            .drawBackdrop(
-                                backdrop = backdrop,
-                                shadow = null,
-                                shape = { capsuleShape },
-                                effects = containerEffects,
-                                layerBlock = { alpha = backdropAlpha },
-                                onDrawSurface = {},
-                            ),
+                            .fillMaxWidth()
+                            .semantics {
+                                onClick {
+                                    currentOnExpandedChange(true)
+                                    true
+                                }
+                            },
+                        hint = "",
+                        textStyle = inputTextStyle,
+                        singleLine = true,
+                        enabled = enabled && workaroundEnabled,
+                        requestFocus = expanded,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        onDone = { currentOnSearch(query) },
+                        onFocusChanged = { if (it) currentOnExpandedChange(true) },
                     )
                 }
-                Row(
-                    modifier = Modifier
-                        .background(
-                            color = when {
-                                materialNone -> containerColor
-                                glassEffectsOn -> NexioTheme.colorScheme.surfaceContainerHigh
-                                    .copy(alpha = 1f - backdropAlpha.coerceIn(0f, 1f))
-                                backdrop != null -> lerp(
-                                    NexioTheme.colorScheme.surfaceContainerHigh,
-                                    containerColor,
-                                    backdropAlpha,
-                                )
-                                else -> NexioTheme.colorScheme.surfaceContainerHigh
-                            },
-                            shape = capsuleShape,
-                        )
-                        .fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    actualLeadingIcon()
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = SearchBarDefaults.InputFieldMinHeight),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        val mergedLabelStyle = remember(textStyle) {
-                            TextStyle(
-                                fontSize = SearchBarDefaults.InputFieldFontSize,
-                                fontWeight = FontWeight.Medium,
-                            ).merge(textStyle)
-                        }
-                        NexioText(
-                            text = labelText,
-                            style = mergedLabelStyle,
-                            color = NexioTheme.colorScheme.onSurfaceContainerHigh,
-                        )
-                        Box(modifier = Modifier.graphicsLayer { alpha = textAlpha.value }) {
-                            innerTextField()
-                        }
-                    }
-                    actualTrailingIcon()
-                }
             }
-        },
-    )
+            actualTrailingIcon()
+        }
+    }
 
     LaunchedEffect(expanded) {
-        if (expanded) {
-            focusRequester.requestFocus()
-        } else if (focused) {
+        if (!expanded && query.isNotEmpty()) {
             delay(100.milliseconds)
-            if (query.isNotEmpty()) {
-                textAlpha.animateTo(0f)
-                currentOnQueryChange("")
-                textAlpha.snapTo(1f)
-            }
-            focusManager.clearFocus()
+            textAlpha.animateTo(0f)
+            currentOnQueryChange("")
+            textAlpha.snapTo(1f)
         }
     }
 }

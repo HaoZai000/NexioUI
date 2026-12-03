@@ -1,5 +1,6 @@
 package com.haooz.nexioui.nativetextfield
 
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
@@ -17,6 +18,11 @@ import androidx.compose.ui.text.style.TextAlign
  * @param maxLength 最大长度（skiko 按输入截断；Android 走 `InputFilter`）
  * @param textAlign 文本对齐
  * @param enabled 是否可用
+ * @param requestFocus 进入即请求焦点；由 true 变为 false 时视为关闭并清除焦点
+ * @param keyboardOptions 键盘类型与回车键行为，默认文本键盘
+ * @param password 是否按密码掩码显示
+ * @param onFocusChanged 焦点变化回调
+ * @param onDone 键盘回车键回调；默认动作下回车键显示为「完成」，Search/Go 等显式动作按原样保留
  */
 @Composable
 expect fun NativeTextField(
@@ -30,4 +36,9 @@ expect fun NativeTextField(
     maxLength: Int = Int.MAX_VALUE,
     textAlign: TextAlign = TextAlign.Start,
     enabled: Boolean = true,
+    requestFocus: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    password: Boolean = false,
+    onFocusChanged: ((Boolean) -> Unit)? = null,
+    onDone: (() -> Unit)? = null,
 )

@@ -49,55 +49,73 @@ import androidx.navigationevent.compose.NavigationEventState
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.softglass.platform.GlassRuntimeShader
 import com.haooz.softglass.platform.asComposeShader
 import com.haooz.softglass.platform.createGlassRuntimeShader
 import com.haooz.softglass.platform.isRuntimeShaderSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import com.haooz.softglass.shape.G2CornerField
+import com.haooz.softglass.shape.G2CornerGeometry
+import com.haooz.softglass.shape.G2SdfCommon
 import kotlinx.coroutines.launch
 
-/** 弹窗边缘高光着色器。 */
-private const val SHEET_RIM_SHADER = """
+/** 弹窗边缘高光着色器 */
+internal val SHEET_RIM_SHADER = """
 uniform float2 uSize;
 uniform float uRadius;
+uniform float2 uExt;
+uniform float4 uBezA;
+uniform float4 uBezB;
+uniform float4 uEnds;
+uniform float4 uArc;
 uniform float uEdgePx;
 uniform float uTopAlpha;
 uniform float uBottomAlpha;
 uniform float2 uLight;
 uniform float uFlat;
-uniform float uCornerScale;
-
-float sdRoundRect(float2 p, float2 b, float r) {
-    float2 q = abs(p) - b + r;
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+""" + G2SdfCommon.HELPERS_GLSL + G2CornerField.SDF_GLSL + """
+float sdShape(float2 p) {
+    float2 n;
+    return g2CornerSd(uSize * 0.5 - abs(p), n);
 }
 
-float2 normalAt(float2 p, float2 b, float r) {
+float2 normalAt(float2 p) {
     float e = 0.75;
-    float dx = sdRoundRect(p + float2(e, 0.0), b, r) - sdRoundRect(p - float2(e, 0.0), b, r);
-    float dy = sdRoundRect(p + float2(0.0, e), b, r) - sdRoundRect(p - float2(0.0, e), b, r);
-    float2 g = float2(dx, dy);
-    float len = length(g);
-    return len > 1e-5 ? g / len : float2(0.0, -1.0);
+    float dx = sdShape(p + float2(e, 0.0)) - sdShape(p - float2(e, 0.0));
+    float dy = sdShape(p + float2(0.0, e)) - sdShape(p - float2(0.0, e));
+    float len = length(float2(dx, dy));
+    return len > 1e-5 ? float2(dx, dy) / len : float2(0.0, -1.0);
 }
 
 half4 main(float2 fragCoord) {
     float2 hs = uSize * 0.5;
     float2 p = fragCoord - hs;
-    float sd = sdRoundRect(p, hs, uRadius);
+    float2 ab = hs - abs(p);
+    float edge = uEdgePx;
+    float reach = edge + 1.5;
+
+    float sd;
+    float2 n;
+    if (ab.x > uExt.x + reach) {
+        sd = -ab.y;
+        n = float2(0.0, p.y > 0.0 ? 1.0 : -1.0);
+    } else if (ab.y > uExt.y + reach) {
+        sd = -ab.x;
+        n = float2(p.x > 0.0 ? 1.0 : -1.0, 0.0);
+    } else {
+        sd = sdShape(p);
+        n = normalAt(p);
+    }
     if (sd > 0.0) {
         return half4(0.0);
     }
     float d = -sd;
-    float2 n = normalAt(p, hs, uRadius);
     float ndl = dot(n, normalize(uLight));
-    float2 qc = abs(p) - (hs - uRadius);
-    float cornerness = smoothstep(0.0, uRadius * 0.55, min(qc.x, qc.y));
-    float edge = uEdgePx * mix(1.0, uCornerScale, cornerness);
     float t = clamp(d / max(edge, 0.001), 0.0, 1.0);
     float f = 1.0 - smoothstep(uFlat, 1.0, t);
     float fromTop = p.y + hs.y;
     float fromBottom = hs.y - p.y;
-    float topAmt = 1.0 - smoothstep(uRadius * 0.35, uRadius * 1.55, fromTop);
+    float topAmt = clamp(ndl, 0.0, 1.0) * (1.0 - smoothstep(0.0, uRadius * 1.3, fromTop));
     float bottomAmt = clamp(-ndl, 0.0, 1.0) * (1.0 - smoothstep(0.0, uRadius * 1.3, fromBottom));
     float amount = topAmt * uTopAlpha + bottomAmt * uBottomAlpha;
     float a = clamp(f * amount, 0.0, 1.0);
@@ -105,33 +123,77 @@ half4 main(float2 fragCoord) {
 }
 """
 
-/** 弹窗上下方向的高光描边，直接作为画笔绘制，不建离屏层。 */
+/**
+ * 角部几何与画笔的缓存。
+ *
+ * Skiko 后端的 `makeShader()` 会在取出时把 uniform 冻结成快照，所以画笔必须在
+ * uniform 写完之后再取；半径 / 尺寸变化时重建一次，其余帧复用。
+ */
+private class SheetRimBrush(private val shader: GlassRuntimeShader) {
+    private var keyRadius = Float.NaN
+    private var keyWidth = Float.NaN
+    private var keyHeight = Float.NaN
+    private var brush: ShaderBrush? = null
+
+    fun of(radiusPx: Float, size: Size): ShaderBrush {
+        val cached = brush
+        if (cached != null && radiusPx == keyRadius &&
+            size.width == keyWidth && size.height == keyHeight
+        ) {
+            return cached
+        }
+        val geometry: G2CornerGeometry = G2CornerField.of(radiusPx, size)
+        shader.setFloatUniform("uSize", size.width, size.height)
+        shader.setFloatUniform("uRadius", radiusPx)
+        shader.setFloatUniform("uExt", geometry.extentUniform)
+        shader.setFloatUniform("uBezA", geometry.bezierAUniform)
+        shader.setFloatUniform("uBezB", geometry.bezierBUniform)
+        shader.setFloatUniform("uEnds", geometry.endsUniform)
+        shader.setFloatUniform("uArc", geometry.arcUniform)
+        val fresh = ShaderBrush(shader.asComposeShader())
+        brush = fresh
+        keyRadius = radiusPx
+        keyWidth = size.width
+        keyHeight = size.height
+        return fresh
+    }
+}
+
+/**
+ * 弹窗式面板上下方向的高光描边，直接作为画笔绘制，不建离屏层。
+ *
+ * @param animatedRadiusPx 每帧返回的圆角（px），用于形变中的面板；返回 null 时用 [cornerRadius]。
+ * @param alpha 整体不透明度，形变面板用它淡出。
+ */
 @Composable
-internal fun Modifier.sheetRimHighlight(isDark: Boolean, cornerRadius: Dp): Modifier {
+fun Modifier.sheetRimHighlight(
+    isDark: Boolean,
+    cornerRadius: Dp,
+    animatedRadiusPx: (() -> Float)? = null,
+    alpha: () -> Float = { 1f },
+): Modifier {
     if (!isRuntimeShaderSupported()) return this
     val density = LocalDensity.current
     val radiusPx = with(density) { cornerRadius.toPx() }
     val edgePx = with(density) { 2.2.dp.toPx() }
     val flat = if (isDark) 0f else 0.45f
-    val cornerScale = 1f
-    val topAlpha = if (isDark) 0.28f else 1f
-    val bottomAlpha = if (isDark) 0.09f else 0.55f
-    val shader = remember(radiusPx, edgePx, topAlpha, bottomAlpha, flat, cornerScale) {
+    val topAlpha = if (isDark) 0.24f else 1f
+    val bottomAlpha = if (isDark) 0.14f else 0.82f
+    // 半径是 uniform，编译期只依赖光学参数。
+    val shader = remember(edgePx, topAlpha, bottomAlpha, flat) {
         createGlassRuntimeShader(SHEET_RIM_SHADER).apply {
-            setFloatUniform("uRadius", radiusPx)
             setFloatUniform("uEdgePx", edgePx)
             setFloatUniform("uTopAlpha", topAlpha)
             setFloatUniform("uBottomAlpha", bottomAlpha)
             setFloatUniform("uLight", 0f, -1f)
             setFloatUniform("uFlat", flat)
-            setFloatUniform("uCornerScale", cornerScale)
         }
     }
-    val brush = remember(shader) { ShaderBrush(shader.asComposeShader()) }
+    val rim = remember(shader) { SheetRimBrush(shader) }
     return this.drawWithContent {
         drawContent()
-        shader.setFloatUniform("uSize", size.width, size.height)
-        drawRect(brush = brush)
+        val radius = animatedRadiusPx?.invoke() ?: radiusPx
+        drawRect(brush = rim.of(radius, size), alpha = alpha().coerceIn(0f, 1f))
     }
 }
 

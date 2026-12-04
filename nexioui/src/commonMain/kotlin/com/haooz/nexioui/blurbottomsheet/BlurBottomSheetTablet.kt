@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.overlaydialog.DialogLayout
+import com.haooz.nexioui.scrolledge.LocalScrollEdgeState
+import com.haooz.nexioui.scrolledge.ScrollEdgeState
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
@@ -80,6 +82,7 @@ import kotlinx.coroutines.launch
  * @param onSheetContentBackdropCreated 内容采样层创建回调
  * @param contentRecordKey 内容采样层指纹：不变时跳过重录，null 每帧重录；必须覆盖所有改内容的因素
  * @param contentMustRecord 内容采样层的补充录制条件（如内容滚动、流式输出进行中）
+ * @param headerTopPadding 标题栏与 [header] 之间的竖向间距（0 = 紧贴）
  * @param content 内容区域
  */
 @Composable
@@ -94,6 +97,10 @@ fun BlurBottomSheetTablet(
     onDismissRequest: () -> Unit,
     startAction: @Composable (() -> Unit)? = null,
     endAction: @Composable (() -> Unit)? = null,
+    /** 标题栏下方的常驻内容，不随内容滚动；玻璃组件在这里采样才不会采到自己。 */
+    header: (@Composable () -> Unit)? = null,
+    /** 标题栏与 [header] 的竖向间距：调它会改变 header 的位置，调用方算内容让位时要一并加上 */
+    headerTopPadding: Dp = 0.dp,
     onSheetContentBackdropCreated: ((GlassBackdrop?) -> Unit)? = null,
     contentRecordKey: Any? = null,
     contentMustRecord: (() -> Boolean)? = null,
@@ -123,6 +130,8 @@ fun BlurBottomSheetTablet(
             onDismissRequest = onDismissRequest,
             startAction = startAction,
             endAction = endAction,
+            header = header,
+            headerTopPadding = headerTopPadding,
             onSheetContentBackdropCreated = onSheetContentBackdropCreated,
             contentRecordKey = contentRecordKey,
             contentMustRecord = contentMustRecord,
@@ -144,6 +153,8 @@ private fun BlurBottomSheetTabletContent(
     onDismissRequest: () -> Unit,
     startAction: @Composable (() -> Unit)? = null,
     endAction: @Composable (() -> Unit)? = null,
+    header: (@Composable () -> Unit)? = null,
+    headerTopPadding: Dp = 0.dp,
     onSheetContentBackdropCreated: ((GlassBackdrop?) -> Unit)? = null,
     contentRecordKey: Any? = null,
     contentMustRecord: (() -> Boolean)? = null,
@@ -157,6 +168,11 @@ private fun BlurBottomSheetTabletContent(
     val backState = rememberBlurBottomSheetBackState()
     val backProgress = remember { Animatable(0f) }
     val detentState = remember { BlurBottomSheetDetentState() }
+    // 内容高度变了就把显示高度弹簧过渡过去。用常驻观察而不是 LaunchedEffect(高度)：
+    // 后者依赖一次重组把 layout 阶段的写入传导出来，漏掉就再也不会启动动画。
+    LaunchedEffect(detentState) {
+        detentState.observeNaturalHeightAndSync()
+    }
     val isDetentExpanded by remember(detentState) {
         derivedStateOf { detentState.expansionFraction > 0.001f }
     }
@@ -265,7 +281,6 @@ private fun BlurBottomSheetTabletContent(
                 // 居中窄条已与窗口边缘留有水平间距。
                 .consumeWindowInsets(PaddingValues(horizontal = horizontalGap))
                 .onGloballyPositioned { coordinates ->
-                    detentState.updateCollapsedHeight(coordinates.size.height)
                 }
                 .pointerInput(Unit) {
                     // 消费弹窗空白处的点击，防止穿透到背景层触发关闭。
@@ -278,23 +293,9 @@ private fun BlurBottomSheetTabletContent(
                     }
                 },
             content = {
-                val scrollState = rememberSheetScrollState()
-                val showButtonShadow by remember(scrollState) {
-                    derivedStateOf { scrollState.showTopBarMaterial }
-                }
-                val shadowAlpha = remember { Animatable(0f) }
-                val backdropAlpha = remember { Animatable(0f) }
-                val topBarMaterial = remember { SheetTopBarMaterial(backdropAlpha, shadowAlpha) }
-                LaunchedEffect(showButtonShadow) {
-                    val target = if (showButtonShadow) 1f else 0f
-                    val spec: AnimationSpec<Float> = if (showButtonShadow) {
-                        spring(dampingRatio = 1f, stiffness = 110f)
-                    } else {
-                        spring(dampingRatio = 1f, stiffness = 250f)
-                    }
-                    launch { shadowAlpha.animateTo(target, spec) }
-                    launch { backdropAlpha.animateTo(target, spec) }
-                }
+                val edge = remember { ScrollEdgeState() }
+                val topBarMaterial = rememberSheetTopBarMaterial(edge)
+                val shadowAlpha = topBarMaterial.shadowAlphaAnimatable
 
                 // 录制时先铺弹窗底色，空隙处采到的是实底。
                 val sheetContentBackdrop = rememberLayerBackdrop(
@@ -331,6 +332,7 @@ private fun BlurBottomSheetTabletContent(
 
                 CompositionLocalProvider(
                     LocalSheetTopBarMaterial provides topBarMaterial,
+                    LocalScrollEdgeState provides edge,
                     LocalSheetContentBackdrop provides
                         if (sheetBackdropMounted) sheetContentBackdrop else placeholderBackdrop,
                     LocalBlurBottomSheetContentExpanded provides isDetentExpanded,
@@ -359,7 +361,6 @@ private fun BlurBottomSheetTabletContent(
                                     Modifier.wrapContentHeight()
                                 },
                             )
-                            .nestedScroll(scrollState.nestedScrollConnection)
                             .sheetTopOpacityMask(82.dp) { shadowAlpha.value }
                             .then(
                                 if (sheetBackdropMounted) {
@@ -386,6 +387,8 @@ private fun BlurBottomSheetTabletContent(
                         ),
                         startAction = startAction,
                         endAction = endAction,
+                        headerTopPadding = headerTopPadding,
+                        header = header,
                     )
                 }
             },

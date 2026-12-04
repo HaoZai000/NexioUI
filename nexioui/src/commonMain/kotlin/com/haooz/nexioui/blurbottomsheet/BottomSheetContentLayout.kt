@@ -1,6 +1,8 @@
 package com.haooz.nexioui.blurbottomsheet
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -8,11 +10,13 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
@@ -23,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -31,14 +34,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.navigationevent.NavigationEventInfo
@@ -47,8 +48,10 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.NavigationEventState
 import androidx.navigationevent.compose.rememberNavigationEventState
+import com.haooz.nexioui.scrolledge.ScrollEdgeState
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.nexioui.topbarmaterial.TopBarMaterialThreshold
 import com.haooz.softglass.platform.GlassRuntimeShader
 import com.haooz.softglass.platform.asComposeShader
 import com.haooz.softglass.platform.createGlassRuntimeShader
@@ -233,53 +236,32 @@ internal fun Modifier.sheetTopOpacityMask(
 }
 
 /**
- * 弹窗内容的累计滚动状态。
+ * 弹窗标题栏材质：判据来自弹窗自己的 [ScrollEdgeState]。
  *
- * 向下滚动为负、回到顶部归零；顶部下拉时另记一份越界量，用于驱动顶栏材质。
+ * **内容里的滚动容器必须写 `Modifier.scrollEdge(state)`**（接上 `LocalScrollEdgeState`），
+ * 否则材质永远不出现且不报错。判据与全站一致：真滚到标题栏下面、或被向上顶出边缘才算，往下拉不算。
  */
-internal class SheetScrollState {
-
-    var contentOffset by mutableFloatStateOf(0f)
-        private set
-
-    var overScrollOffset by mutableFloatStateOf(0f)
-        private set
-
-    val showTopBarMaterial: Boolean
-        get() = contentOffset < 0f || overScrollOffset < 0f
-
-    val nestedScrollConnection: NestedScrollConnection = object : NestedScrollConnection {
-
-        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (source != NestedScrollSource.UserInput) return Offset.Zero
-            if (available.y < 0f) overScrollOffset = available.y
-            return Offset.Zero
-        }
-
-        override fun onPostScroll(
-            consumed: Offset,
-            available: Offset,
-            source: NestedScrollSource,
-        ): Offset {
-            if (source != NestedScrollSource.UserInput) return Offset.Zero
-            contentOffset += consumed.y
-            return Offset.Zero
-        }
-
-        override suspend fun onPreFling(available: Velocity): Velocity {
-            overScrollOffset = 0f
-            return Velocity.Zero
-        }
-
-        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            overScrollOffset = 0f
-            return Velocity.Zero
-        }
-    }
-}
-
 @Composable
-internal fun rememberSheetScrollState(): SheetScrollState = remember { SheetScrollState() }
+internal fun rememberSheetTopBarMaterial(edge: ScrollEdgeState): SheetTopBarMaterial {
+    val thresholdPx = with(LocalDensity.current) { TopBarMaterialThreshold.toPx() }
+    val showMaterial by remember(edge, thresholdPx) {
+        derivedStateOf { edge.isUnderEdge(thresholdPx) }
+    }
+    val shadowAlpha = remember { Animatable(0f) }
+    val backdropAlpha = remember { Animatable(0f) }
+    val material = remember(shadowAlpha, backdropAlpha) { SheetTopBarMaterial(backdropAlpha, shadowAlpha) }
+    LaunchedEffect(showMaterial) {
+        val target = if (showMaterial) 1f else 0f
+        val spec: AnimationSpec<Float> = if (showMaterial) {
+            spring(dampingRatio = 1f, stiffness = 110f)
+        } else {
+            spring(dampingRatio = 1f, stiffness = 250f)
+        }
+        launch { shadowAlpha.animateTo(target, spec) }
+        launch { backdropAlpha.animateTo(target, spec) }
+    }
+    return material
+}
 
 /** 返回手势状态；宿主未提供返回分发器时只保留点击外部关闭。 */
 internal class BlurBottomSheetBackState(
@@ -391,6 +373,8 @@ internal fun BlurBottomSheetDragHandle(
  *
  * @param titleBarHeight 标题栏固定高度，保证有无操作按钮时标题都垂直居中。
  * @param titleBarModifier 附加到标题栏（不含渐变层）的修饰符，用于平板版的水平避让。
+ * @param headerTopPadding 标题栏与 [header] 之间的竖向间距；0 表示两者紧贴。
+ * @param header 标题栏下方的常驻内容（如分段控件）
  */
 @Composable
 internal fun BlurBottomSheetHeader(
@@ -400,48 +384,76 @@ internal fun BlurBottomSheetHeader(
     titleBarModifier: Modifier = Modifier,
     startAction: @Composable (() -> Unit)? = null,
     endAction: @Composable (() -> Unit)? = null,
+    headerTopPadding: Dp = 0.dp,
+    header: (@Composable () -> Unit)? = null,
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(titleBarHeight)
-            .zIndex(1f)
-            .background(
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.0f to sheetBgColor,
-                        0.2f to sheetBgColor.copy(alpha = 0.95f),
-                        0.5f to sheetBgColor.copy(alpha = 0.8f),
-                        0.8f to sheetBgColor.copy(alpha = 0.45f),
-                        1.0f to sheetBgColor.copy(alpha = 0f),
+    Box(modifier = Modifier.fillMaxWidth()) {
+        val titleBarPx = with(LocalDensity.current) { titleBarHeight.toPx() }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(titleBarHeight + 72.dp)
+                .zIndex(1f)
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to sheetBgColor,
+                            0.2f to sheetBgColor.copy(alpha = 0.95f),
+                            0.5f to sheetBgColor.copy(alpha = 0.8f),
+                            0.8f to sheetBgColor.copy(alpha = 0.45f),
+                            1.0f to sheetBgColor.copy(alpha = 0f),
+                        ),
+                        startY = 0f,
+                        endY = titleBarPx,
                     ),
                 ),
-            ),
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(titleBarHeight)
-            .then(titleBarModifier)
-            .zIndex(2f),
-    ) {
-        NexioText(
-            text = title,
-            modifier = Modifier.align(Alignment.Center),
-            fontSize = NexioTheme.textStyles.title4.fontSize,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            color = NexioTheme.colorScheme.onSurface,
         )
-        if (startAction != null) {
-            Box(modifier = Modifier.align(Alignment.CenterStart)) {
-                startAction()
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .zIndex(2f),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(titleBarHeight)
+                    .then(titleBarModifier),
+            ) {
+                NexioText(
+                    text = title,
+                    modifier = Modifier.align(Alignment.Center),
+                    fontSize = NexioTheme.textStyles.title4.fontSize,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    color = NexioTheme.colorScheme.onSurface,
+                )
+                if (startAction != null) {
+                    Box(modifier = Modifier.align(Alignment.CenterStart)) {
+                        startAction()
+                    }
+                }
+                if (endAction != null) {
+                    Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+                        endAction()
+                    }
+                }
             }
-        }
-        if (endAction != null) {
-            Box(modifier = Modifier.align(Alignment.CenterEnd)) {
-                endAction()
+            if (header != null) {
+                // 用 layout 而不是 Spacer：headerTopPadding 允许为负（把滑块往上收紧），
+                // Spacer 的高度不能是负数。这里把它换算成「子项高度 +dy、起点也下移 dy」，
+                // dy < 0 时高度同步变矮，父级让位高度才会跟着减，不会在底部留下空档。
+                Box(
+                    modifier = Modifier.layout { measurable, constraints ->
+                        val dy = headerTopPadding.roundToPx()
+                        val placeable = measurable.measure(constraints)
+                        layout(placeable.width, (placeable.height + dy).coerceAtLeast(0)) {
+                            placeable.place(0, dy)
+                        }
+                    },
+                ) {
+                    header()
+                }
             }
         }
     }

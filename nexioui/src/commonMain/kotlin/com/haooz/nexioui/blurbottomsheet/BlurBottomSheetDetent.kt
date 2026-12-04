@@ -7,10 +7,13 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /** 弹窗吸附档位。 */
@@ -56,7 +59,14 @@ class BlurBottomSheetDetentState {
     private val dragDismissOffset = mutableFloatStateOf(0f)
     private val settleDismissOffset = Animatable(0f)
 
-    val collapsedHeightPx = mutableIntStateOf(0)
+    /** 内容自然高度：由 [blurBottomSheetDetentHeight] 在测量阶段汇报 */
+    val naturalHeightPx = mutableIntStateOf(0)
+    /** 收起态的显示高度：向 [naturalHeightPx] 弹簧收敛 */
+    private val animatedCollapsedHeight = Animatable(0f)
+
+    val displayCollapsedHeightPx: Float
+        get() = animatedCollapsedHeight.value
+
     private var expansionRangePx = 0
 
     val expansionFraction: Float
@@ -65,16 +75,43 @@ class BlurBottomSheetDetentState {
     val dismissOffsetPx: Float
         get() = (dragDismissOffset.floatValue + settleDismissOffset.value).coerceAtLeast(0f)
 
-    fun updateCollapsedHeight(heightPx: Int) {
-        if (
-            expansionFraction <= 0.001f && heightPx > 0 && collapsedHeightPx.intValue != heightPx
-        ) {
-            collapsedHeightPx.intValue = heightPx
+    fun reportNaturalHeight(heightPx: Int) {
+        if (heightPx > 0 && naturalHeightPx.intValue != heightPx) {
+            naturalHeightPx.intValue = heightPx
         }
     }
 
+    suspend fun observeNaturalHeightAndSync() {
+        snapshotFlow { naturalHeightPx.intValue }
+            .distinctUntilChanged()
+            .collectLatest { target ->
+                if (target > 0) syncCollapsedHeight()
+            }
+    }
+
+    /** 把显示高度收敛到当前的自然高度 */
+    suspend fun syncCollapsedHeight() {
+        val target = naturalHeightPx.intValue
+        if (target <= 0) return
+        if (animatedCollapsedHeight.value <= 0f) {
+            animatedCollapsedHeight.snapTo(target.toFloat())
+        } else if (animatedCollapsedHeight.value.roundToInt() != target) {
+            animatedCollapsedHeight.animateTo(
+                targetValue = target.toFloat(),
+                animationSpec = spring(
+                    dampingRatio = 0.9f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+        }
+    }
+    /** 打开时设定初始档位：1f = 直接满高（不再随内容高度变化）。 */
+    suspend fun setInitialExpansion(fraction: Float) {
+        settleExpansion.snapTo(fraction.coerceIn(0f, 1f))
+    }
+
     fun updateExpansionRange(maxHeightPx: Int) {
-        expansionRangePx = (maxHeightPx - collapsedHeightPx.intValue).coerceAtLeast(0)
+        expansionRangePx = (maxHeightPx - naturalHeightPx.intValue).coerceAtLeast(0)
     }
 
     suspend fun reset() {
@@ -82,9 +119,11 @@ class BlurBottomSheetDetentState {
         settleDismissOffset.stop()
         settleExpansion.snapTo(0f)
         settleDismissOffset.snapTo(0f)
+        animatedCollapsedHeight.stop()
+        animatedCollapsedHeight.snapTo(0f)
+        naturalHeightPx.intValue = 0
         dragExpansion.floatValue = 0f
         dragDismissOffset.floatValue = 0f
-        collapsedHeightPx.intValue = 0
         expansionRangePx = 0
     }
 
@@ -183,19 +222,30 @@ fun Modifier.blurBottomSheetDetentHeight(
     state: BlurBottomSheetDetentState,
 ): Modifier = layout { measurable, constraints ->
     val maxHeight = constraints.maxHeight
+    val naturalPlaceable = measurable.measure(constraints.copy(minHeight = 0))
+    val natural = naturalPlaceable.height
+    val fraction = state.expansionFraction
+    val isContentStretched = fraction > 0.001f && natural >= maxHeight
+    if (!isContentStretched) state.reportNaturalHeight(natural)
     state.updateExpansionRange(maxHeight)
-    val collapsedHeight = state.collapsedHeightPx.intValue
-    val expansionFraction = state.expansionFraction
-    if (collapsedHeight == 0 || expansionFraction <= 0.001f) {
-        val placeable = measurable.measure(constraints.copy(minHeight = 0))
-        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+
+    val collapsed = state.displayCollapsedHeightPx.let {
+        // 还没收敛出收起高度时先用自然高度，避免第一帧把内容压成 0
+        if (it <= 0.5f) natural.toFloat() else it
+    }
+    val target = if (fraction <= 0.001f) {
+        collapsed
     } else {
-        val boundedCollapsedHeight = collapsedHeight.coerceAtMost(maxHeight)
-        val targetHeight = (
-            boundedCollapsedHeight +
-                (maxHeight - boundedCollapsedHeight) * expansionFraction
-            ).roundToInt().coerceIn(0, maxHeight)
-        val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = targetHeight))
-        layout(placeable.width, targetHeight) { placeable.place(0, 0) }
+        collapsed + (maxHeight - collapsed) * fraction
+    }.roundToInt().coerceIn(0, maxHeight)
+
+    if (target == natural) {
+        // 静止态：内容自己就是这个高度，那一次自然测量直接拿来用
+        layout(naturalPlaceable.width, natural) { naturalPlaceable.place(0, 0) }
+    } else {
+        val placeable = measurable.measure(
+            constraints.copy(minHeight = target, maxHeight = target)
+        )
+        layout(placeable.width, target) { placeable.place(0, 0) }
     }
 }

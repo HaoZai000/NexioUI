@@ -36,11 +36,9 @@ import androidx.compose.ui.util.fastFirst
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.haooz.nexioui.anim.folmeSpring
-import com.haooz.nexioui.overscroll.LocalOverScrollState
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.topbarmaterial.TopBarMaterialState
 import com.haooz.nexioui.topbarmaterial.TopBarMaterialThreshold
-import com.haooz.nexioui.topbarmaterial.isTopBarMaterialVisible
 import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
 import com.haooz.nexioui.window.isTabletWidth
 import kotlin.math.abs
@@ -81,8 +79,6 @@ fun CollapsibleTopAppBar(
     val isTablet = isTabletWidth()
     val effectiveShowLargeTitle = showLargeTitle ?: !isTablet
 
-    val overScrollState = LocalOverScrollState.current
-
     val scrolledOffset = remember(scrollBehavior) {
         { scrollBehavior?.state?.heightOffset ?: 0f }
     }
@@ -108,9 +104,9 @@ fun CollapsibleTopAppBar(
         }
     }
 
-    // 没有大标题时设置 heightOffsetLimit = -1 表示 bar 已完全折叠，不消费滚动。
-    // 设为 -1 而非 0，确保 onPreScroll 中 heightOffset(0) > heightOffsetLimit(-1) 为 true，
-    // 向上滚动时能正确重置 postCollapseScrollOffset。
+    // 没有大标题时用 heightOffsetLimit = -1 表示 bar 已完全折叠、不消费滚动：
+    // -1 而非 0，是为了让 onPreScroll 里 heightOffset(0) > heightOffsetLimit(-1) 成立，
+    // 向上滚动时仍能走进折叠分支并交给父级。
     LaunchedEffect(effectiveShowLargeTitle, scrollBehavior) {
         if (!effectiveShowLargeTitle) {
             scrollBehavior?.state?.heightOffsetLimit = -1f
@@ -130,16 +126,10 @@ fun CollapsibleTopAppBar(
     // 最近一次上报给 scrollBehavior / contentPadding 的顶栏高度，避免同值重复写状态
     val lastReportedHeight = remember { intArrayOf(-1) }
     val scrollShadowThresholdPx = with(density) { TopBarMaterialThreshold.toPx() }
-    // overScrollState 只作身份键：offset 在 derivedStateOf 内部读，本身就会被订阅。
-    // 若把它也写进 remember 键，回弹期间每一帧都要重建整个 derivedStateOf。
-    val showButtonShadow = remember(scrollBehavior, showShadow, effectiveShowLargeTitle, overScrollState) {
+    // 判据读 ScrollEdgeState：真实滚动位移 + 真实回弹位移，两者都由容器自己上报。
+    val showButtonShadow = remember(scrollBehavior, showShadow, effectiveShowLargeTitle, scrollShadowThresholdPx) {
         derivedStateOf {
-            if (showShadow != null) return@derivedStateOf showShadow
-            isTopBarMaterialVisible(
-                contentOffset = scrollBehavior?.state?.contentOffset ?: 0f,
-                thresholdPx = scrollShadowThresholdPx,
-                overScrollOffset = overScrollState.offset,
-            )
+            showShadow ?: (scrollBehavior?.edge?.isUnderEdge(scrollShadowThresholdPx) == true)
         }
     }
     val material = materialState ?: rememberTopBarMaterialState(showButtonShadow.value)

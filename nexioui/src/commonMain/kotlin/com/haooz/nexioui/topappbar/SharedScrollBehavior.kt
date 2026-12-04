@@ -18,12 +18,15 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
 import com.haooz.nexioui.anim.folmeSpring
+import com.haooz.nexioui.scrolledge.ScrollEdgeState
 import kotlin.math.abs
 
 /**
- * 折叠顶栏的滚动行为：把列表的嵌套滚动翻译成顶栏折叠量。
+ * 折叠顶栏的滚动行为：把列表的嵌套滚动翻译成顶栏折叠量，与 [CollapsibleTopAppBarState] 配对，
+ * 同一页面只建一份。
  *
- * 与 [CollapsibleTopAppBarState] 配对使用，同一页面只建一份。
+ * 同时持有本页的 [edge]：材质判据都读它，位移由页面里的 `Modifier.scrollEdge(...)` 从容器
+ * 本身取真值，这里不累计任何滚动量。
  */
 @Stable
 class SharedScrollBehavior(
@@ -31,10 +34,10 @@ class SharedScrollBehavior(
     val snapAnimationSpec: AnimationSpec<Float> = folmeSpring(damping = 1.0f, response = 0.3f),
     val flingAnimationSpec: DecayAnimationSpec<Float> = exponentialDecay(frictionMultiplier = 1f),
 ) {
-    var currentHeightPx by mutableFloatStateOf(0f)
+    /** 本页内容与顶栏边缘的真实关系（滚入多少、回弹多少）。 */
+    val edge = ScrollEdgeState()
 
-    var postCollapseScrollOffset by mutableFloatStateOf(0f)
-        internal set
+    var currentHeightPx by mutableFloatStateOf(0f)
 
     private var connection: NestedScrollConnection? = null
 
@@ -48,13 +51,6 @@ class SharedScrollBehavior(
         }
     }
 
-    /** 立即收起标题栏（无动画）。程序化滚动前调用，避免折叠动画与列表滚动抢帧导致二次位移。 */
-    fun collapseImmediately() {
-        val target = state.heightOffsetLimit
-        // 初值 -MAX（大标题尚未测出）或无大标题时的 -1，都不应写入
-        if (target >= -1f || target <= -Float.MAX_VALUE / 2f) return
-        state.heightOffset = target
-    }
 
     /** 带动画展开标题栏。 */
     suspend fun expand() {
@@ -72,24 +68,15 @@ class SharedScrollBehavior(
                         available: Offset,
                         source: NestedScrollSource,
                     ): Offset {
-                        if (available.y > 0) {
-                            // 向上滚动时不重置 postCollapseScrollOffset，只在回弹结束时由外部重置
-                            return Offset.Zero
-                        }
+                        if (available.y > 0) return Offset.Zero
 
                         val currentHeightOffset = state.heightOffset
                         val heightOffsetLimit = state.heightOffsetLimit
 
-                        // 没有大标题的两种形态都必须不消费滚动：
-                        // -1f 为显式标记「无大标题」；-Float.MAX_VALUE 为「从未被测量」（例如原生顶栏接管后
-                        // Compose 不再组合本组件），此时 maxConsumable 是天文数字，会把上滑位移整段吃掉。
                         val noLargeTitle =
                             heightOffsetLimit >= -1f || heightOffsetLimit <= -Float.MAX_VALUE / 2f
 
-                        if (currentHeightOffset <= heightOffsetLimit || noLargeTitle) {
-                            postCollapseScrollOffset += -available.y
-                            return Offset.Zero
-                        }
+                        if (currentHeightOffset <= heightOffsetLimit || noLargeTitle) return Offset.Zero
 
                         val maxConsumable = currentHeightOffset - heightOffsetLimit
                         val consumed = maxConsumable.coerceAtMost(-available.y)
@@ -104,8 +91,6 @@ class SharedScrollBehavior(
                         available: Offset,
                         source: NestedScrollSource,
                     ): Offset {
-                        state.contentOffset += consumed.y
-
                         if (available.y > 0f) {
                             val oldHeightOffset = state.heightOffset
                             state.heightOffset = (oldHeightOffset + available.y).coerceAtMost(0f)
@@ -119,16 +104,12 @@ class SharedScrollBehavior(
                     override suspend fun onPostFling(
                         consumed: Velocity,
                         available: Velocity,
-                    ): Velocity {
-                        // 不在这里清零 contentOffset：触底回弹同样会走这支，一清零顶栏材质就会整块消失。
-                        // 回到顶部时 onPostScroll 会把它自然累加回 0。
-                        return settleAppBar(
-                            state,
-                            available.y,
-                            flingAnimationSpec,
-                            snapAnimationSpec,
-                        )
-                    }
+                    ): Velocity = settleAppBar(
+                        state,
+                        available.y,
+                        flingAnimationSpec,
+                        snapAnimationSpec,
+                    )
                 }
             }
             return connection!!

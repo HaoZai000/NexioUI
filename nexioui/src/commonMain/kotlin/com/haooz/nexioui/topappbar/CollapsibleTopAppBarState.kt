@@ -9,12 +9,16 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 
-/** 折叠顶栏的滚动状态：记录可折叠高度、当前折叠量以及内容累计滚动量。 */
+/**
+ * 折叠顶栏的折叠量：可折叠高度、当前折叠量、吸附状态。
+ *
+ * 内容滚了多远不在这里记 —— 那是 [com.haooz.nexioui.scrolledge.ScrollEdgeState] 的事，
+ * 由滚动容器自己上报，见 [SharedScrollBehavior.edge]。
+ */
 @Stable
 class CollapsibleTopAppBarState(
     initialHeightOffsetLimit: Float = -Float.MAX_VALUE,
     initialHeightOffset: Float = 0f,
-    initialContentOffset: Float = 0f,
 ) {
     var heightOffsetLimit = initialHeightOffsetLimit
 
@@ -26,8 +30,6 @@ class CollapsibleTopAppBarState(
                 maximumValue = 0f,
             )
         }
-
-    var contentOffset by mutableFloatStateOf(initialContentOffset)
 
     var showButtonShadow = false
 
@@ -43,12 +45,11 @@ class CollapsibleTopAppBarState(
 
     companion object {
         val Saver: Saver<CollapsibleTopAppBarState, *> = listSaver(
-            save = { listOf(it.heightOffsetLimit, it.heightOffset, it.contentOffset) },
+            save = { listOf(it.heightOffsetLimit, it.heightOffset) },
             restore = {
                 CollapsibleTopAppBarState(
                     initialHeightOffsetLimit = it[0],
                     initialHeightOffset = it[1],
-                    initialContentOffset = it[2],
                 )
             },
         )
@@ -59,7 +60,6 @@ class CollapsibleTopAppBarState(
 fun rememberCollapsibleTopAppBarState(
     initialHeightOffsetLimit: Float = -Float.MAX_VALUE,
     initialHeightOffset: Float = 0f,
-    initialContentOffset: Float = 0f,
 ): CollapsibleTopAppBarState = rememberSaveable(saver = CollapsibleTopAppBarState.Saver) {
-    CollapsibleTopAppBarState(initialHeightOffsetLimit, initialHeightOffset, initialContentOffset)
+    CollapsibleTopAppBarState(initialHeightOffsetLimit, initialHeightOffset)
 }

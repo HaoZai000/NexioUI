@@ -2,10 +2,13 @@ package com.haooz.nexioui.dropdown
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +45,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Path
@@ -97,6 +102,15 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.semantics.onClick as onSemanticsClick
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.node.requireDensity
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.util.fastFirstOrNull
+import kotlinx.coroutines.CoroutineScope
 
 /** 外层为阴影预留的内缩；外部按占位槽真实位置摆放时需减掉。跨模块须 public。 */
 val MorphDropdownShadowPadding = 24.dp
@@ -121,10 +135,7 @@ class DropdownSubmenuState {
     var panelHeightPx: Float by mutableFloatStateOf(0f)
         internal set
 
-    /**
-     * 最近一次展开的来源行键。收起动画期间仍保留，
-     * 一级据此只隐藏被点击的那一行，其余行不动。
-     */
+    /** 最近一次展开的来源行键  */
     var sourceKey: Any? by mutableStateOf(null)
         private set
 
@@ -239,9 +250,7 @@ fun MorphDropdownMenu(
     triggerIconSize: Dp = 23.dp,
     triggerContentDescription: String? = null,
     onExpand: (() -> Unit)? = null,
-    // 整块控件随顶栏一起平移（非当前页移出屏幕外）。
     offsetPx: () -> Offset = { Offset.Zero },
-    // 顶栏滚动材质透明度：收起态跟随它渐显渐隐，展开时按 fraction 渐显。
     materialAlpha: Float = 1f,
     /**
      * 材质填充策略，默认 [ThemeFill]（浅色白 0.55 / 深色黑 0.45），与顶栏玻璃按钮一致：
@@ -252,10 +261,11 @@ fun MorphDropdownMenu(
     tone: GlassTone = BrightLargeTone,
     /** 玻璃基准样式，应用可替换。 */
     baseStyle: SoftGlassStyle = NexioGlassStyle,
+    /** 展开方向：true 时底边固定、向上展开，供屏幕底部的触发器使用。 */
+    expandUpward: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isLightTheme = !NexioTheme.isDark
-    // 与顶栏玻璃按钮同色（同一个 alpha 来源）：收起态即该按钮，形变时玻璃不突变。
     val containerColor = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainer
         .copy(alpha = NexioMaterial.glassSurfaceAlpha(if (isLightTheme) 0.76f else 0.84f, isLightTheme))
     else if (isLightTheme) Color(0xFFFAFAFA).copy(NexioMaterial.glassSurfaceAlpha(0.76f, isLight = true))
@@ -267,8 +277,6 @@ fun MorphDropdownMenu(
         fill = fill,
         tone = tone,
     )
-    // 收起态圆按钮材质。两套共用 fill，形变时底色不跳。
-    // 实例保持稳定，择一发生在 draw 期 —— 组合期更换会让 effects 每帧换引用、重录采样层。
     val collapsedGlassStyle = NexioMaterial.chromeGlassStyle(
         base = baseStyle,
         isDark = !isLightTheme,
@@ -277,25 +285,17 @@ fun MorphDropdownMenu(
     )
     val useSoftGlass = NexioMaterial.glassEffectsEnabled()
     val panelCornerRadiusPx = with(LocalDensity.current) { PanelCornerRadius.toPx() }
-    // 面板形状只有一份：材质层 drawBackdrop 与内容层 clip 必须共用，否则圆角错位。
-    // shape / shapeBlock 需 remember 成稳定引用（drawBackdrop 按引用比较）。
     val panelShape: Shape = remember { ContinuousRoundedRectangle(PanelCornerRadius) }
     val panelShapeBlock: () -> Shape = remember(panelShape) { { panelShape } }
     val triggerIconTint = if (isLightTheme) Color.Black.copy(0.85f) else Color.White.copy(0.85f)
     val hapticFeedback = LocalHapticFeedback.current
-    // 锚点迁移进度：比尺寸更快到 1，先移向面板中心再放大。
     val originProgress = remember { Animatable(0f) }
-    // 退出回弹脉冲（1 → 欠阻尼 → 0，取越过 0 的部分）。
     val settleBounce = remember { Animatable(1f) }
-    // 展开过才播退出动画，首帧不播。
     var hasOpened by remember { mutableStateOf(false) }
-    // 跟手滑选：菜单项各自登记位置，整块遮罩连贯滑动。
     val dragSelectState = remember {
         DropdownPanelDragSelectState(maskMode = DropdownMaskMode.Sliding)
     }
-    // 二级菜单：独立一层叠在一级之上。
     val submenuState = remember { DropdownSubmenuState() }
-    // 拖拽结束后二级转为普通展开态，之后点表头/点空白按常规关闭。
     LaunchedEffect(dragSelectState.isDragging) {
         if (!dragSelectState.isDragging && submenuState.openedByHover) {
             submenuState.openedByHover = false
@@ -382,17 +382,63 @@ fun MorphDropdownMenu(
         animationSpec = tween(140),
         label = "morphFirstLevelGate",
     )
+    val collapsedPress = remember { Animatable(0f) }
+    val collapsedDrag = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val expandedNow = rememberUpdatedState(show)
+    val collapsedTriggerGesture: Modifier = Modifier.collapsedTrigger(
+        enabled = !expandedNow.value,
+        scope = coroutineScope,
+        onPress = {
+            coroutineScope.launch { collapsedPress.animateTo(1f, tween(90)) }
+            coroutineScope.launch { collapsedDrag.snapTo(Offset.Zero) }
+        },
+        onCancelPress = {
+            coroutineScope.launch { collapsedPress.animateTo(0f, tween(240)) }
+        },
+        onUp = {
+            coroutineScope.launch { collapsedPress.animateTo(0f, tween(240)) }
+            coroutineScope.launch {
+                collapsedDrag.animateTo(Offset.Zero, spring(dampingRatio = 0.6f, stiffness = 500f))
+            }
+        },
+        onDrag = { delta -> coroutineScope.launch { collapsedDrag.snapTo(delta) } },
+        onClick = {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+            onExpand?.invoke()
+        },
+    )
+    // 展开过程中收起态那颗按钮已淡出，进度归零，避免形变叠加。
+    LaunchedEffect(show) {
+        if (show) {
+            collapsedPress.snapTo(0f)
+            collapsedDrag.snapTo(Offset.Zero)
+        }
+    }
+    // 收起态没有指针位置（手势没接管），高光固定落在圆按钮中心。
+    val collapsedCenter = remember { floatArrayOf(0f, 0f) }
+    // 按压进度：收起态看自身 clickable，展开态看跟手手势，两者不重叠。
+    val pressProgress: () -> Float = {
+        val collapsed = if (dragSelectState.pressLayer == 0) collapsedPress.value else 0f
+        maxOf(dragSelectState.press, collapsed)
+    }
     // 按压高光：进度与位置都来自共享状态，指针在一级时绘制，进入二级即交还。
     val interactiveHighlight = remember(coroutineScope, dragSelectState) {
         InteractiveHighlight(
             animationScope = coroutineScope,
             isDark = { GlassEnvironment.isDark },
             pressProgressOverride = {
-                if (dragSelectState.pressLayer == 0) dragSelectState.press else 0f
+                if (dragSelectState.pressLayer == 0) pressProgress() else 0f
             },
             positionOverride = {
                 val coordinates = dragSelectState.firstLevelHighlightCoordinates
-                if (coordinates != null) dragSelectState.pointerIn(coordinates) else Offset.Zero
+                if (coordinates != null && fraction.value > 0.001f) {
+                    dragSelectState.pointerIn(coordinates)
+                } else {
+                    Offset(
+                        collapsedCenter[0] + collapsedDrag.value.x,
+                        collapsedCenter[1] + collapsedDrag.value.y,
+                    )
+                }
             },
         )
     }
@@ -404,8 +450,8 @@ fun MorphDropdownMenu(
                 width = size.width,
                 height = size.height,
                 fraction = fraction.value,
-                pressProgress = dragSelectState.press * firstLevelGate.value,
-                offset = dragSelectState.firstLevelOffset * firstLevelGate.value,
+                pressProgress = pressProgress() * firstLevelGate.value,
+                offset = dragSelectState.firstLevelOffset * firstLevelGate.value + collapsedDrag.value,
                 density = this,
                 stretchRatio = GlassDragStretchRatio,
                 translationDamping = GlassDragTranslationDamping,
@@ -443,8 +489,6 @@ fun MorphDropdownMenu(
                     backProgress.snapTo(p)
                     onBackProgress?.invoke(p)
                     fraction.snapTo(1f - p)
-                    // 与普通退场同一条 ease-out：锚点先归位，再随尺寸收起。
-                    // 直接线性会让整段手势都保持居中补偿，和普通返回的路径不一致。
                     originProgress.snapTo((1f - MorphExitEasing.transform(p)).coerceIn(0f, 1f))
                 }
             }
@@ -486,43 +530,35 @@ fun MorphDropdownMenu(
                     spring(dampingRatio = 0.52f, stiffness = 220f, visibilityThreshold = 0.0001f)
                 )
             }
-            // 这里必须等锚点动画跑完，不能立刻 snapTo（会取消上面的动画）。
+            // 这里必须等锚点动画跑完，不能立刻 snapTo
             originProgress.animateTo(0f, tween(340, easing = MorphExitEasing))
             fraction.snapTo(0f)
             originProgress.snapTo(0f)
         }
     }
 
-    // 读 fraction 驱动尺寸；不钳到 1，保留 spring 过冲。
     val f = fraction.value
-    // 模糊与折射共用 8 档量化：effects lambda 换引用才重算，每帧换会每帧重建 RenderEffect。
     val blurStep = (f.coerceIn(0f, 1f) * 8f).roundToInt()
     val expandStep = blurStep / 8f
-    // 展开态模糊 12dp，无材质档恒 0。
     val blurDp = if (NexioMaterial.isNone()) 0f
     else NexioMaterial.glassBlurDp() + 6f * expandStep
-    // 面板自然高度：内容全尺寸测量所得，作为高度插值终点。
     var panelHeightPx by remember { mutableIntStateOf(0) }
     val targetHeight = if (panelHeightPx > 0) {
         with(LocalDensity.current) { panelHeightPx.toDp() }
     } else {
         ButtonDiameter
     }
-    // 材质可见度：滚动值与展开进度取大（出现早、消失晚）。
     val materialVisible = max(materialAlpha, (f * 5f).coerceIn(0f, 1f))
-    // 内容模糊：清晰(0)→模糊(中途)→清晰(1)。
     val contentBlur = 6.dp * (1f - abs(2f * f - 1f)).coerceIn(0f, 1f)
     val width = lerp(ButtonDiameter, PanelWidth, f)
     val height = lerp(ButtonDiameter, targetHeight, f)
-    // 内容随容器等比缩放，保留过冲。
     val contentScale = (width.value / PanelWidth.value).coerceAtLeast(0f)
 
     // 二级玻璃采样 = 页面采样 + 一级菜单本身：单独录一层一级内容供二级采样。
     val firstLevelBackdrop = rememberLayerBackdrop()
     val submenuBackdrop = rememberCombinedBackdrop(backdrop, firstLevelBackdrop)
 
-    // 唯一手势挂在同时包住一级面板与二级面板的祖先节点上：
-    // 按住过程中即使二级盖住指针，手势与高光也不会被换掉。
+    // 唯一手势挂在同时包住一级面板与二级面板的祖先节点上
     Box(
         modifier = modifier
             .padding(MorphDropdownShadowPadding)
@@ -540,31 +576,34 @@ fun MorphDropdownMenu(
     ) {
         Box(
             modifier = Modifier
-                .align(Alignment.TopEnd)
+                // 向上展开贴外层底边：高度增长全部向上
+                .align(if (expandUpward) Alignment.BottomEnd else Alignment.TopEnd)
                 .graphicsLayer {
                     val o = offsetPx()
-                    // 绕「右上角→正中心」迁移锚点缩放的位移（p=originProgress，s=宽/面板宽）。
                     val p = originProgress.value
                     val s = size.width / PanelWidth.toPx()
                     val k = 0.5f * p * (1f - s)
-                    // 退出位移回弹：沿收回方向越过终点再弹回，进入为 0。
                     val pulse = (-settleBounce.value).coerceAtLeast(0f)
                     val bouncePx = pulse * 12f * density
 
-                    // 按压/拖拽形变；二级接管时一级保持静止，交给二级拉伸。
                     val drag = computeDragTransform(
                         width = size.width,
                         height = size.height,
                         fraction = f,
-                        pressProgress = dragSelectState.press * firstLevelGate.value,
-                        offset = dragSelectState.firstLevelOffset * firstLevelGate.value,
+                        pressProgress = pressProgress() * firstLevelGate.value,
+                        offset = dragSelectState.firstLevelOffset * firstLevelGate.value + collapsedDrag.value,
                         density = this,
                         stretchRatio = GlassDragStretchRatio,
                         translationDamping = GlassDragTranslationDamping,
                         pressScaleDp = 2f,
                     )
                     translationX = o.x - PanelWidth.toPx() * k + bouncePx + drag.translationX
-                    translationY = o.y + targetHeight.toPx() * k - bouncePx + drag.translationY
+                    translationY = if (expandUpward) {
+                        // 镜像正向下移的展开位移：向上展开时改为上移，回弹方向一并翻转
+                        o.y - targetHeight.toPx() * k + bouncePx + drag.translationY
+                    } else {
+                        o.y + targetHeight.toPx() * k - bouncePx + drag.translationY
+                    }
 
                     // 二级展开时一级以右上角为锚点缩到 0.96。
                     val shrink = 1f - 0.04f * submenuProgress.value
@@ -581,8 +620,6 @@ fun MorphDropdownMenu(
                     dragSelectState.contentBoundsInRoot = bounds
                 }
                 .drawBehind {
-                    // 环形阴影（外圈减内圈），模糊/外扩随材质衰减。
-                    // 用 materialVisible 而非 materialAlpha：展开后即使顶栏材质透明也要有阴影。
                     val spread = materialVisible
                     if (spread > 0.01f) {
                         val shadowColor = if (isLightTheme) ShadowColorLight else ShadowColorDark
@@ -646,14 +683,11 @@ fun MorphDropdownMenu(
                         }
                     }
                 }
-            // 无材质档的容器色同样要稳定引用，避免每次重组新建 lambda 重录采样层。
             val solidSurface: (DrawScope.() -> Unit)? = remember(containerColor, useSoftGlass) {
                 if (useSoftGlass) null else {
                     { drawRect(containerColor) }
                 }
             }
-            // 材质层：可见度只挂这一层。挂在装内容的玻璃壳上会连按压高光一起隐掉，
-            // 且 0<alpha<1 走离屏合成会把溢出的菜单内容硬裁到矩形 buffer。
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -667,42 +701,48 @@ fun MorphDropdownMenu(
                         shape = panelShapeBlock,
                         effects = glassEffects,
                         layerBlock = glassLayerBlock,
-                        // 柔光自己画玻璃色与方向光；无材质档必须留容器色。
                         onDrawSurface = solidSurface
                     )
             )
 
-            // 内容层：与材质层平级，不吃材质 alpha。拆开后需自己裁成同一形状，
-            // 并复用同一份 layerBlock 形变，保证按压拉伸时高光/菜单项与玻璃严丝合缝。
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    // 二级挂载时把整个一级内容层录进采样层，二级玻璃才能采到一级当前所见。
                     .then(if (submenuMounted) Modifier.layerBackdrop(firstLevelBackdrop) else Modifier)
                     .graphicsLayer(glassLayerBlock)
                     .clip(panelShape)
             ) {
-                // 按压高光夹在材质与菜单内容之间；指针进入二级时由二级承载，避免两级串层。
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .onGloballyPositioned { dragSelectState.firstLevelHighlightCoordinates = it }
+                        .onGloballyPositioned {
+                            dragSelectState.firstLevelHighlightCoordinates = it
+                            collapsedCenter[0] = it.size.width / 2f
+                            collapsedCenter[1] = it.size.height / 2f
+                        }
                         .then(interactiveHighlight.modifier)
                 )
 
-                // 菜单内容：全尺寸居中、按中心缩放，随容器长大被裁出。
+                // 菜单内容：按面板中心缩放；向上展开镜像成底边对齐、底边锚点。
                 Column(
                     modifier = Modifier
-                        .align(Alignment.Center)
+                        .align(if (expandUpward) Alignment.BottomCenter else Alignment.Center)
                         .requiredWidth(PanelWidth)
-                        .wrapContentHeight(align = Alignment.CenterVertically, unbounded = true)
+                        .wrapContentHeight(
+                            align = if (expandUpward) Alignment.Bottom else Alignment.CenterVertically,
+                            unbounded = true,
+                        )
                         .onSizeChanged { panelHeightPx = it.height }
                         .graphicsLayer {
                             // 内容可见窗口：f<0.3 全隐、f>0.7 全显。
                             alpha = ((f - 0.3f) / 0.4f).coerceIn(0f, 1f)
                             scaleX = contentScale
                             scaleY = contentScale
-                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                            transformOrigin = if (expandUpward) {
+                                TransformOrigin(0.5f, 1f)
+                            } else {
+                                TransformOrigin(0.5f, 0.5f)
+                            }
                         }
                         .blur(contentBlur)
                         .padding(vertical = 8.dp)
@@ -731,31 +771,36 @@ fun MorphDropdownMenu(
                 )
             }
 
-            // 收起态图标：不进玻璃层，材质 alpha 不会连它一起隐掉。
+            // 收起态图标
             if (triggerIcon != null) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
+                        .align(if (expandUpward) Alignment.BottomEnd else Alignment.TopEnd)
                         .size(ButtonDiameter)
-                        // 裁成圆，避免 clickable 涟漪按矩形绘制。
                         .clip(ContinuousCapsule())
                         .graphicsLayer {
-                            // 图标从右上角移向容器中心，到达时刚好淡完；退出更早出现。
                             val iconK = if (show) 2.5f else 1.7f
                             val p = (fraction.value * iconK).coerceIn(0f, 1f)
                             alpha = 1f - p
                             translationX = p * (ButtonDiameter.toPx() / 2f - width.toPx() / 2f)
-                            translationY = p * (height.toPx() / 2f - ButtonDiameter.toPx() / 2f)
+                            // 面板中心相对圆钮中心的位移方向随展开方向翻转
+                            val centerShift = p * (height.toPx() / 2f - ButtonDiameter.toPx() / 2f)
+                            translationY = if (expandUpward) -centerShift else centerShift
+                            val press = computeDragTransform(
+                                width = size.width,
+                                height = size.height,
+                                fraction = 0f,
+                                pressProgress = collapsedPress.value,
+                                offset = Offset.Zero,
+                                density = this,
+                                pressScaleDp = 2f,
+                            )
+                            scaleX = press.scaleX
+                            scaleY = press.scaleY
                         }
-                       // 高光由 interactiveHighlight 提供，不要默认涟漪。
-                        .clickable(
-                            enabled = !show && onExpand != null,
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                            onExpand?.invoke()
-                        },
+                        .then(
+                            if (!show && onExpand != null) collapsedTriggerGesture else Modifier
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -769,9 +814,8 @@ fun MorphDropdownMenu(
 
         }
 
-        // 二级菜单：叠在一级之上，画在面板 Box 之外，一级缩小/压暗不会带它一起动。
+        // 二级菜单
         if (submenuMounted) {
-            // 拦截一级点击：点空白处先收二级；收起动画开始即撤掉，避免挡住一级。
             if (submenuState.expandedKey != null) {
                 Box(
                     modifier = Modifier
@@ -782,27 +826,25 @@ fun MorphDropdownMenu(
                         ) { submenuState.collapse() },
                 )
             }
-            // 面板自身有 8dp 上内边距，整体上移这么多首行才与被点行重合；
-            // 布局只能整像素落位，余量交给二级面板的 graphicsLayer 补回。
             val insetPx = with(LocalDensity.current) { SubmenuContentVerticalPadding.toPx() }
-            val exactOffsetPx = (submenuState.anchorTopPx - insetPx).coerceAtLeast(0f)
-            val submenuOffsetPx = exactOffsetPx.roundToInt()
-            val submenuOffsetRemainderPx = exactOffsetPx - submenuOffsetPx
-            // 整块菜单退场/预测返回时，二级快速淡出，避免它跟着一级慢慢缩。
-            // fraction 从 1 降到 0.75 的过程内淡完，即退场前 25% 就消失。
+            // 锚点固定、单向生长：向下贴行顶边，向上贴行底边，各让开一个内容内边距。
+            val downOffsetPx = (submenuState.anchorTopPx - insetPx).coerceAtLeast(0f)
+            val downOffsetInt = downOffsetPx.roundToInt()
+            val submenuOffsetRemainderPx = if (expandUpward) 0f else downOffsetPx - downOffsetInt
+            val upOffsetPx = with(LocalDensity.current) {
+                targetHeight.toPx() - submenuState.anchorTopPx -
+                    submenuState.anchorHeightPx - insetPx
+            }
             val submenuQuickFade: () -> Float = {
                 ((fraction.value - 0.75f) / 0.25f).coerceIn(0f, 1f)
             }
             DropdownSubmenuPanel(
                 progress = { submenuProgress.value },
-                // 高度走原始 progress；仅材质/阴影早出晚消。
                 materialAlpha = {
                     dropdownSubmenuMaterialAlpha(submenuProgress.value, submenuOpen) * submenuQuickFade()
                 },
-                // 收起后仍要显示表头行：它正好盖住被隐藏的一级被点行，不能中途留白。
                 contentAlpha = { submenuQuickFade() },
                 dragState = dragSelectState,
-                // 收起时阴影比材质更早消失；展开时与材质一致。
                 shadowAlpha = {
                     val p = submenuProgress.value
                     val base = dropdownSubmenuMaterialAlpha(p, submenuOpen) * submenuQuickFade()
@@ -813,10 +855,9 @@ fun MorphDropdownMenu(
                 anchorTopPx = submenuState.anchorTopPx,
                 anchorOffsetRemainderPx = submenuOffsetRemainderPx,
                 onHeight = { submenuState.panelHeightPx = it },
-                // 收起动画一开始就关掉本层命中，指针不必移动，命中立即回落到一级。
                 entriesEnabled = submenuOpen,
-                // 展开时随进度下移 8dp，收起反向归位。
                 slideDown = true,
+                expandUpward = expandUpward,
                 backdrop = submenuBackdrop,
                 fill = fill,
                 tone = tone,
@@ -825,8 +866,13 @@ fun MorphDropdownMenu(
                 content = submenuState.content,
                 baseStyle = baseStyle,
                 modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset { IntOffset(0, submenuOffsetPx) },
+                    .align(if (expandUpward) Alignment.BottomStart else Alignment.TopStart)
+                    .offset {
+                        IntOffset(
+                            0,
+                            if (expandUpward) -upOffsetPx.roundToInt() else downOffsetInt,
+                        )
+                    },
             )
         }
     }
@@ -834,9 +880,6 @@ fun MorphDropdownMenu(
 
 /**
  * 一级菜单条目。
- *
- * 传 [children] 即成为可展开项：右侧出现箭头，点按在一级之上叠一层二级菜单，
- * 二级首行就是本项，分割线之后是 [children]。一级内容不被替换，收起二级即恢复原样。
  *
  * @param summary 副标题；可展开项建议给出当前取值。
  * @param submenuKey 展开状态唯一键，默认用 [text]。
@@ -1008,4 +1051,109 @@ private fun SubmenuRow(
         onClick = onClick,
         onHoverSettled = onHoverSettled,
     )
+}
+
+/**
+ * 收起态触发按钮的手势：共享命中、按下不消费、位移超 slop 即放弃点击。
+ */
+private fun Modifier.collapsedTrigger(
+    enabled: Boolean,
+    scope: CoroutineScope,
+    onPress: () -> Unit,
+    onCancelPress: () -> Unit,
+    onUp: () -> Unit,
+    onDrag: (Offset) -> Unit,
+    onClick: () -> Unit,
+): Modifier = this then CollapsedTriggerElement(
+    enabled, scope, onPress, onCancelPress, onUp, onDrag, onClick,
+)
+
+private data class CollapsedTriggerElement(
+    val enabled: Boolean,
+    val scope: CoroutineScope,
+    val onPress: () -> Unit,
+    val onCancelPress: () -> Unit,
+    val onUp: () -> Unit,
+    val onDrag: (Offset) -> Unit,
+    val onClick: () -> Unit,
+) : ModifierNodeElement<CollapsedTriggerNode>() {
+    override fun create(): CollapsedTriggerNode =
+        CollapsedTriggerNode(enabled, scope, onPress, onCancelPress, onUp, onDrag, onClick)
+
+    override fun update(node: CollapsedTriggerNode) {
+        node.enabled = enabled
+        node.scope = scope
+        node.onPress = onPress
+        node.onCancelPress = onCancelPress
+        node.onUp = onUp
+        node.onDrag = onDrag
+        node.onClick = onClick
+    }
+}
+
+private class CollapsedTriggerNode(
+    var enabled: Boolean,
+    var scope: CoroutineScope,
+    var onPress: () -> Unit,
+    var onCancelPress: () -> Unit,
+    var onUp: () -> Unit,
+    var onDrag: (Offset) -> Unit,
+    var onClick: () -> Unit,
+) : PointerInputModifierNode, Modifier.Node() {
+
+    private var downId: PointerId? = null
+    private var downPosition = Offset.Zero
+    private var moved = false
+
+    override fun onPointerEvent(
+        pointerEvent: PointerEvent,
+        pass: PointerEventPass,
+        bounds: IntSize,
+    ) {
+        if (pass != PointerEventPass.Main) return
+        if (!enabled) {
+            // 展开态：按钮已淡出，把残留的按压收回
+            if (downId != null) {
+                downId = null
+                moved = true
+                onCancelPress()
+            }
+            return
+        }
+        val active = downId
+        if (active == null) {
+            val down = pointerEvent.changes.fastFirstOrNull { it.changedToDownIgnoreConsumed() }
+                ?: return
+            downId = down.id
+            downPosition = down.position
+            moved = false
+            onPress()
+            return
+        }
+        val change = pointerEvent.changes.fastFirstOrNull { it.id == active } ?: return
+        if (change.pressed) {
+            val delta = change.position - downPosition
+            if (!moved) {
+                val slop = with(requireDensity()) { 8.dp.toPx() }
+                // 只用来否决点击：高光不跟着消失，拖动时它该跟手亮着
+                if (delta.getDistance() > slop) moved = true
+            }
+            // 跟手拉伸照旧：位移交给 computeDragTransform 压缩，这里只记录
+            if (delta != Offset.Zero) onDrag(delta)
+            return
+        }
+        downId = null
+        onUp()
+        // 位移超 slop、或抬手已被下层（翻页）消费：都不算点击
+        if (!moved && !change.isConsumed) onClick()
+    }
+
+    override fun onCancelPointerInput() {
+        if (downId != null) onCancelPress()
+        downId = null
+        moved = true
+    }
+
+    /** 不独占命中：让同位置的下层 pager 也能收到这根手指。 */
+    override fun sharePointerInputWithSiblings(): Boolean = true
 }

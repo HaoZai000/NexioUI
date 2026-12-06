@@ -150,6 +150,8 @@ internal fun DropdownSubmenuPanel(
     tone: GlassTone = BrightLargeTone,
     entriesEnabled: Boolean = true,
     slideDown: Boolean = false,
+    /** 向上展开：底边贴住锚点，高度向上涨。 */
+    expandUpward: Boolean = false,
     header: (@Composable () -> Unit)?,
     content: (@Composable () -> Unit)?,
     baseStyle: SoftGlassStyle = NexioGlassStyle,
@@ -252,9 +254,13 @@ internal fun DropdownSubmenuPanel(
             .pointerInput(Unit) { }
             // 整块菜单收起时随之缩放，锚在外层菜单右上角（本节点局部坐标 (width, -(anchorTop - inset))）。
             .graphicsLayer {
-                // 补回亚像素余量，使二级首行与一级行严格重合；展开时叠加 8dp 下移。
+                // 补回亚像素余量；展开时让开 8dp，向上展开时方向相反。
                 val openProgress = progress().coerceIn(0f, 1f)
-                val openSlide = if (slideDown) openSlidePx * openProgress else 0f
+                val openSlide = if (slideDown) {
+                    openSlidePx * openProgress * (if (expandUpward) -1f else 1f)
+                } else {
+                    0f
+                }
                 translationY = anchorOffsetRemainderPx + openSlide
                 val f = menuFraction().coerceIn(0f, 1f)
                 if (f < 0.999f) {
@@ -262,7 +268,11 @@ internal fun DropdownSubmenuPanel(
                     scaleY = f
                     val inset = contentTopPadding.toPx()
                     transformOrigin = if (size.height > 0f) {
-                        TransformOrigin(1f, -(anchorTopPx - inset) / size.height)
+                        if (expandUpward) {
+                            TransformOrigin(1f, 1f)
+                        } else {
+                            TransformOrigin(1f, -(anchorTopPx - inset) / size.height)
+                        }
                     } else {
                         TransformOrigin(1f, 0f)
                     }
@@ -366,13 +376,23 @@ internal fun DropdownSubmenuPanel(
                     LocalDropdownDragLayer provides 1,
                     LocalDropdownEntriesEnabled provides entriesEnabled,
                 ) {
-                    header?.invoke()
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                        thickness = 0.5.dp,
-                        color = if (isLightTheme) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.1f),
-                    )
-                    content?.invoke()
+                    if (expandUpward) {
+                        content?.invoke()
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                            thickness = 0.5.dp,
+                            color = if (isLightTheme) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.1f),
+                        )
+                        header?.invoke()
+                    } else {
+                        header?.invoke()
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                            thickness = 0.5.dp,
+                            color = if (isLightTheme) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.1f),
+                        )
+                        content?.invoke()
+                    }
                 }
             }
         },
@@ -394,7 +414,8 @@ internal fun DropdownSubmenuPanel(
         layout(width, currentHeight) {
             materialPlaceable.place(0, 0)
             highlightPlaceable.place(0, 0)
-            contentPlaceable.place(0, 0)
+            // 正向内容顶对齐，向上展开镜像成底对齐
+            contentPlaceable.place(0, if (expandUpward) currentHeight - naturalHeight else 0)
         }
 
     }

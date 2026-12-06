@@ -460,6 +460,7 @@ fun TabletNavigation(
                                         val bounds = coords.boundsInRoot()
                                         dragSelectState.panelTopInRoot = bounds.top
                                         dragSelectState.panelLeftInRoot = bounds.left
+                                        dragSelectState.contentBoundsInRoot = bounds
                                     }
                             } else Modifier
                         ),

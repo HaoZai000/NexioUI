@@ -22,7 +22,14 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - name: Test
-        run: ./gradlew :nexioui:jvmTest --stacktrace
+        run: ./gradlew :nexioui:jvmTest --stacktrace 2>&1 | tee jvmTest.log
+      # 失败时日志只躺在网页里，用 API 拿不到。把尾巴打成注解，
+      # 失败原因在 check-run annotations 里就能读到（排查快很多）。
+      - name: Digest failure
+        if: failure()
+        run: |
+          [ -f jvmTest.log ] || exit 0
+          tail -n 40 jvmTest.log | cut -c1-400 | sed 's/^/::error::/' || true
 
   android:
     name: Android
@@ -64,4 +71,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Compile iOS Simulator
         working-directory: nexioui
-        run: ./gradlew :nexioui:compileKotlinIosSimulatorArm64 --stacktrace
+        run: ./gradlew :nexioui:compileKotlinIosSimulatorArm64 --stacktrace 2>&1 | tee ios.log
+      - name: Digest failure
+        if: failure()
+        working-directory: nexioui
+        run: |
+          [ -f ios.log ] || exit 0
+          tail -n 40 ios.log | cut -c1-400 | sed 's/^/::error::/' || true

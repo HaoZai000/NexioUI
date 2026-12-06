@@ -2,13 +2,17 @@ package com.haooz.nexioui.topappbar
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateTo
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,8 +21,11 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
@@ -68,6 +75,10 @@ fun CollapsibleTopAppBar(
     titleStartAligned: Boolean = false,
     /** 标题附加修饰符；平板端可传避让侧栏的内边距。 */
     titleModifier: Modifier = Modifier,
+    /** 标题（含 [titleTrailing]）整体可点击；非空时标题变成一颗下拉触发器。 */
+    onTitleClick: (() -> Unit)? = null,
+    /** 标题右侧的附加内容，如下拉箭头。 */
+    titleTrailing: (@Composable () -> Unit)? = null,
     scrollBehavior: SharedScrollBehavior? = null,
     contentPadding: (Dp) -> Unit = {},
     startAction: @Composable ((backdropAlpha: Float, shadowAlpha: Float) -> Unit)? = null,
@@ -191,14 +202,35 @@ fun CollapsibleTopAppBar(
                         }
                         .blur(Dp(smallTitleBlur.value)),
                 ) {
-                    Text(
-                        text = title,
-                        color = titleColor,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Medium,
-                        overflow = TextOverflow.Ellipsis,
-                        softWrap = false,
-                    )
+                    // 标题 + 右侧附加内容（下拉箭头）
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .then(
+                                if (onTitleClick != null) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(onClick = onTitleClick)
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                    ) {
+                        Text(
+                            text = title,
+                            color = titleColor,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Medium,
+                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (titleTrailing != null) {
+                            Spacer(Modifier.width(3.dp))
+                            titleTrailing()
+                        }
+                    }
                 }
                 if (endAction != null) {
                     Box(

@@ -2,19 +2,32 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.1.3] - 2026-12-06
 
 ### 新增
 
 - `MorphDropdownMenu`（按钮形变下拉菜单）：42dp 玻璃按钮形变为面板，内容为菜单项；支持可选二级菜单。
 - `OptionDropdownMenu`（选项下拉菜单）：设置项行 + 弹层，`DropdownItem.children` 非空即可展开二级。
-- 二级菜单统一行为：点可展开项在其上叠一层，首行为该项本身（箭头顺时针转 90°），分割线后为子项；返回键先收二级。
+- 二级菜单统一行为：点可展开项在其上叠一层，首行为该项本身（箭头顺时针转 90°），分割线后为子项；返回键先收二级；菜单滑选可悬停展开二级并连续滑选。
 - `MorphDropdownMenu(baseStyle = ...)` 可替换玻璃基准样式，默认 `NexioGlassStyle`。
+- 滚动边缘 `scrollEdge` 修饰符与滚动边缘状态；越界状态收归 `SharedScrollBehavior.edge`，材质只读真实位移。
+- COUI 两遍可变半径高斯（`couigradientblur`）。
+- `IconButton` 内容槽重载，图标描述挂到点击节点；`TextButton` 支持 `fillColor` / `textColor`。
+- `NativeTextField` 支持焦点 / 键盘 / 密码，面板描边与设计稿对齐。
+- `scrollEndHaptic` 支持水平方向；形变时长对外导出，背景快照退场与之对齐。
 
 ### 调整
 
 - 下拉条目 `summary` 字号 14sp、与标题间距 2dp。
 - 列表下拉菜单的二级路径整体重做：与形变菜单共用二级行、面板和动画状态；锚点改为浮点窗口坐标，消除闪烁、文字叠印与 1dp 偏移。
+- 二级交接改为单手势单高光，消除开合空帧与重影。
+- 底部弹窗：高度变化动画、标题间距、弹窗材质判据修正；内容采样层支持录制指纹与补充录制条件。
+- 顶栏渐进模糊收敛采样点数与最大半径。
+- 依赖 SoftGlass 升至 `0.1.5`；构建升至 Gradle 9.9.2、AGP 9.4.0；适配 Compose Multiplatform 1.12 的 Skiko `nativeCanvas` 与 `containerSize`。
+
+### 修复
+
+- Switch 点击释放时消费事件，避免与外层 clickable 同帧双触发。
 
 ## [0.1.2] - 2026-11-24
 

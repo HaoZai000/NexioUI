@@ -2,7 +2,7 @@
 
 可复用的 Compose Multiplatform 控件库，面向 HyperOS / COUI 风格的手机与平板界面。
 
-> 状态：`0.1.3`，API 仍在收敛，升级前请留意 [CHANGELOG](CHANGELOG.md)。
+> 状态：`0.1.4`，API 仍在收敛，升级前请留意 [CHANGELOG](CHANGELOG.md)。
 
 ## 特点
 
@@ -20,7 +20,7 @@
 | Desktop | `jvm` | 构建用 JDK 17 |
 | iOS | `iosArm64` / `iosSimulatorArm64` | iOS 15（Kotlin/Native 默认最低版本，本库未覆盖） |
 
-依赖（按仓库当前源码）：Compose Multiplatform `1.12.2`、Kotlin `2.4.10`、SoftGlass `0.1.5`、AGP `9.4.0`。已发布的 `0.1.3` 制品建自 CMP `1.12.0`；`1.12.2` 是打 tag 之后才升的，会进下一版。
+依赖（按仓库当前源码）：Compose Multiplatform `1.12.2`、Kotlin `2.4.10`、SoftGlass `0.1.5`、AGP `9.4.0`。`0.1.4` 起制品即按 CMP `1.12.2` 构建。
 
 下游 Android 工程的 `compileSdk` 必须 **≥ 37**：发布出来的 `nexioui-android` AAR 里 `minCompileSdk=37`（SoftGlass 同样如此），低于这个值会在依赖校验阶段直接报错，和在不在本仓库里无关。CMP 1.12 自身另要求 AGP ≥ 8.6。
 
@@ -44,7 +44,7 @@ dependencyResolutionManagement {
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("com.github.HaoZai000.NexioUI:nexioui:0.1.3")
+    implementation("com.github.HaoZai000.NexioUI:nexioui:0.1.4")
 }
 ```
 

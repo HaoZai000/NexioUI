@@ -2,6 +2,21 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.1.4] - 2026-12-06
+
+### 新增
+
+- `MorphDropdownMenu(expandUpward = true)`：触发器在屏幕底部时向上展开。锚点固定、单向生长，内容对齐 / 缩放锚点 / 展开位移 / 让开量全部按正向镜像，二级菜单同步支持。
+- `CollapsibleTopAppBar` 新增 `onTitleClick` 与 `titleTrailing`：标题可整体点击，右侧可挂指示图标。
+
+### 调整
+
+- `MorphDropdownMenu` 收起态的点击与拖动改由共享命中节点处理：不再截断同位置的下层兄弟，按下不消费，位移超 8dp 才放弃点击；按压高光与拉伸由它驱动。
+
+### 修复
+
+- `TabletNavigation` 侧栏条目点不动：侧栏从未把命中区间登记给面板手势，`containsMenu()` 恒为 false。
+
 ## [0.1.3] - 2026-12-06
 
 ### 新增

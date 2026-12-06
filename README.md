@@ -1,26 +1,28 @@
 # NexioUI
 
-可复用的 Compose Multiplatform 控件库。所有控件实现在 `commonMain`，Android / JVM（桌面）/ iOS 共用同一份源码，不依赖任何系统私有框架。
+可复用的 Compose Multiplatform 控件库，面向 HyperOS / COUI 风格的手机与平板界面。
 
 > 状态：`0.1.3`，API 仍在收敛，升级前请留意 [CHANGELOG](CHANGELOG.md)。
 
-## 特性
+## 特点
 
-- **一套源码多端复用**：Android、Desktop(JVM)、iOS（arm64 + Simulator arm64）。
+- **一套 API 多端**：控件 API 全部定义在 `commonMain`；平台差异收敛成 12 组 `expect` / `actual`，`jvmMain` 与 `iosMain` 共用 `skikoMain`，Android 走原生 Canvas / `RuntimeShader`。没有 web、没有鸿蒙目标。
 - **HyperOS 风格控件**：卡片、按钮、开关、滑块、分段控件、搜索栏、数字选择器、日期区间日历、偏好设置项、顶栏 / 底栏、底部弹窗、对话框等。
-- **液态玻璃材质**：基于 [SoftGlass](https://github.com/HaoZai000/SoftGlass) 的实时高斯模糊与柔光着色器，Android / Skia 后端通用。
-- **统一交互反馈**：全库共用一套按压高光（AGSL RuntimeShader）与整块淡色按压指示器，不使用 Material 水波纹。
-- **滚动与动效**：弹簧回弹 overscroll、滚动触感、共享元素转场、弧形弯折、水波纹等。
+- **液态玻璃材质**：基于 [SoftGlass](https://github.com/HaoZai000/SoftGlass) 的采样与着色器，四档材质由 `NexioMaterial.level` 统一切换。
+- **统一按压反馈**：一套 COUI 光照 shader 做按压高光（Android `RuntimeShader`、桌面 / iOS Skiko `RuntimeEffect`），叠加整块淡色指示器，不使用 Material 水波纹。
+- **滚动与动效**：弹簧回弹 overscroll、`scrollEdge` 滚动边缘状态、滚动触感、共享元素形变、弧形弯折、水波纹、背景特效。
 
 ## 支持平台
 
-| 平台 | 目标 | 最低版本 |
+| 平台 | 目标 | 要求 |
 | --- | --- | --- |
-| Android | `android` | minSdk 26 |
-| Desktop | `jvm` | JDK 17+ |
-| iOS | `iosArm64` / `iosSimulatorArm64` | iOS 13+ |
+| Android | `android` | minSdk 26；本库以 compileSdk 37 构建 |
+| Desktop | `jvm` | 构建用 JDK 17 |
+| iOS | `iosArm64` / `iosSimulatorArm64` | iOS 15（Kotlin/Native 默认最低版本，本库未覆盖） |
 
-依赖：Compose Multiplatform 1.12、Kotlin 2.4。
+依赖（按仓库当前源码）：Compose Multiplatform `1.12.2`、Kotlin `2.4.10`、SoftGlass `0.1.5`、AGP `9.4.0`。已发布的 `0.1.3` 制品建自 CMP `1.12.0`；`1.12.2` 是打 tag 之后才升的，会进下一版。
+
+下游 Android 工程的 `compileSdk` 必须 **≥ 37**：发布出来的 `nexioui-android` AAR 里 `minCompileSdk=37`（SoftGlass 同样如此），低于这个值会在依赖校验阶段直接报错，和在不在本仓库里无关。CMP 1.12 自身另要求 AGP ≥ 8.6。
 
 ## 安装
 
@@ -32,7 +34,9 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven("https://jitpack.io")
+        maven("https://jitpack.io") {
+            content { includeGroupByRegex("com\\.github\\.HaoZai000.*") }
+        }
     }
 }
 ```
@@ -44,17 +48,17 @@ dependencies {
 }
 ```
 
-> 玻璃材质依赖 `com.github.HaoZai000.SoftGlass:softglass`，会随本库传递引入，同样来自 JitPack。
->
-> JitPack 的构建机是 Linux，只能产出 Android / JVM 制品；iOS 请在 macOS 上克隆源码后本地发布。需要 iOS 制品时可以提 issue，后续会改用支持全平台的 CI 发布。
+- 本库 `api` 暴露 `compose.foundation`、`compose.ui`、`compose.material3` 与 `softglass`，下游不用再单独声明；`kotlinx-coroutines`、`kotlinx-datetime`、`navigationevent-compose` 是 `implementation`，不传递。
+- 坐标是「仓库 + 模块」两级。`com.github.HaoZai000.NexioUI`（不带模块）只有聚合 POM，缺 KMP 变体元数据，KMP 工程会卡在变体匹配。
+- **JitPack 只产出 Android / JVM**：构建机是 Linux，`jitpack.yml` 用 `-Pnexioui.ios=false` 关掉 Kotlin/Native。需要 iOS 制品时，克隆两个仓库并排放在一起（`settings.gradle.kts` 检测到 `../softglass` 就 `includeBuild` 走源码），再本地 `publishToMavenLocal`。
 
 ## 快速开始
 
 ```kotlin
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Modifier
 import com.haooz.nexioui.button.Button
 import com.haooz.nexioui.card.Card
@@ -83,64 +87,114 @@ fun App() {
 }
 ```
 
-`NexioTheme` 会一并提供语义色板、文字样式、按压指示器与滚动回弹：
+`NexioTheme` 一并下发语义色板、文字样式、整块淡色按压指示器与弹簧回弹工厂，所以子控件不需要各自再包一层：
 
 ```kotlin
 NexioTheme.colorScheme.primary
-NexioTheme.textStyles.body1
+NexioTheme.colorScheme.surfaceContainerHighest   // 共 41 个语义槽位
+NexioTheme.textStyles.body1                      // main / paragraph / body / title / footnote…
 NexioTheme.isDark
+NexioTheme.isDynamicColor
 ```
 
-### 液态玻璃组件
+`Scaffold` 同时也是弹层宿主：`popupHost` 槽默认就是 `NexioPopupHost()`，对话框、底部弹窗、下拉菜单都注册到它下发的那份弹层列表里，按注册顺序叠在底栏之后。**没有 `Scaffold` 祖先时行为不一样**：对话框与底部弹窗退化成内联 `Box(fillMaxSize().zIndex(1f))`（能显示，但盖不住底栏、会被父布局裁剪）；下拉菜单则直接不出现（取不到列表就 `return`）。
 
-按钮、弹窗、底栏等玻璃组件需要传入 softglass 的 `GlassBackdrop`（采样源）。最简用法是先录一层页面内容，再把它交给玻璃组件：
+## 液态玻璃怎么接
+
+玻璃组件（`TextButton`、`IconButton`、`SegmentedControl`、`BottomBar`、`ProgressiveBlurTopBar`、`MorphDropdownMenu`…）都要一个 `GlassBackdrop` 采样源。最简做法是先录一层页面内容，再把它交给玻璃组件：
 
 ```kotlin
-val backdrop = rememberLayerBackdrop()
+@Composable
+fun Page() {
+    val backdrop = rememberLayerBackdrop()
 
-Box(
-    modifier = Modifier
-        .fillMaxSize()
-        .layerBackdrop(backdrop),
-) {
-    // 页面内容
-    TextButton(
-        text = "确定",
-        onClick = { /* ... */ },
-        backdrop = backdrop,
-    )
+    Box(Modifier.fillMaxSize()) {
+        // 录制层：只包要被采样的内容
+        Box(
+            Modifier
+                .fillMaxSize()
+                .layerBackdrop(backdrop),
+        ) {
+            Content()
+        }
+
+        // 玻璃必须画在录制层之外，否则会采样到「上一帧的自己」
+        TextButton(text = "确定", onClick = { /* ... */ }, backdrop = backdrop)
+    }
 }
 ```
 
-控件在绘制期实时采样，滚动、翻页、主题切换后都会自动重新采样，不需要手动刷新。
+三条必须守住的约束：
+
+1. **录制层与玻璃互为兄弟。** 玻璃节点可以是录制层的兄弟、或更外层，但不能是它的子孙。子孙就是自采样：不崩，但画面是自反馈的糊团。
+2. **重录由 `recordKey` / `mustRecord` 决定。** `layerBackdrop(backdrop)` 默认 `recordKey = null`，每帧重录，最省心也最贵；一旦给了 `recordKey`，key 不变就跳过录制，此时滚动、动画必须靠 `mustRecord` 回调或把状态并进 key，否则玻璃停在旧像素上。`BlurBottomSheet` 的 `contentRecordKey` / `contentMustRecord` 是同一套参数。
+3. **采样精度可降。** `rememberLayerBackdrop(recordScale = 0.5f)` 把录制纹理按比例缩小，省内存、牺牲锐度，取值范围 `0.1–1`。
+
+重录后玻璃会自动重新采样（`LayerBackdrop.contentVersion` 是快照状态，采样节点在绘制期读它），所以不用手动刷新——前提是重录确实发生了。
+
+### 材质档位
+
+```kotlin
+NexioMaterial.level = NexioMaterialLevel.Liquid
+```
+
+| 档 | 口径 |
+| --- | --- |
+| `Soft`（默认） | 柔光玻璃：折射 + 方向光全开，模糊 6 / 面板 12 / 弹窗 12 |
+| `Liquid` | 液态玻璃：折射换液态位移场、调色走清透口径，模糊压低到 4 / 8 / 8 |
+| `Frosted` | 清透磨砂：关折射与边光，底色不降 alpha（drop = 0），模糊照旧 |
+| `None` | 全关：模糊归零、`glassEffectsEnabled = false`，`solidSurfaceAlpha()` 把底色实色化 |
+
+`NexioMaterial` 是**全局可变单例**（`var level` 是 `mutableStateOf`），不是 CompositionLocal：控件在组合 / 绘制期读它，设置页改一次就全站生效，但无法按页面或按弹层覆盖。`NexioMaterial.chromeGlassStyle(base, isDark, fill, tone)` 是玻璃样式的统一出口，`Liquid` 档的 `liquidRefraction` 与 `liquidClear()` 已在里面处理，`Frosted` / `None` 会把 `refractionScale` 归零并关掉 `edgeHighlight`。
 
 ## 组件概览
 
 | 分类 | 包 | 内容 |
 | --- | --- | --- |
-| 主题与反馈 | `theme` `color` `indication` `pressfeedback` `scrollhaptic` `overscroll` | 色板、文字样式、按压指示器、滚动触感、弹簧回弹 |
-| 布局与容器 | `scaffold` `surface` `card` `cardexpand` `divider` `smalltitle` | 脚手架、卡片、可展开卡片、分隔线、小标题 |
-| 顶栏 / 底栏 | `topappbar` `progressiveblurtopbar` `topbarmaterial` `bottombar` `tabletnav` | 顶栏、渐进模糊顶栏、底栏、平板导航 |
-| 按钮与选择 | `button` `textbutton` `iconbutton` `checkbox` `switch` `slider` `capsuleslider` `segmentedcontrol` | 按钮、开关、滑块、分段控件 |
-| 输入 | `textfield` `nativetextfield` `searchbar` `numberpicker` `daterangecalendar` | 输入框、搜索栏、数字/日期选择 |
-| 弹层 | `overlaydialog` `overlaypopup` `blurbottomsheet` `dropdown` | 对话框、弹出菜单、底部弹窗、下拉菜单 |
-| 偏好设置 | `arrowpreference` `checkboxpreference` `switchpreference` | 设置页常用条目 |
-| 进度 | `progressbar` `progressindicator` | 进度条、加载指示器 |
-| 动效与特效 | `anim` `motion` `ripple` `background` `interaction` `window` `colorpalette` | 弹簧、转场、水波纹、背景特效、窗口圆角 |
-| 图标 | `icon` | 随库提供的图标集 |
+| 主题与材质 | `theme` `material` `color` | 色板、文字样式、四档材质、HSV 工具 |
+| 反馈 | `indication` `pressfeedback` `interaction` `scrollhaptic` | 淡色指示器、按压下沉、按压高光、滚动触感 |
+| 滚动 | `overscroll` `scrolledge` `topappbar` | 弹簧回弹、滚动边缘状态、`SharedScrollBehavior` |
+| 布局与容器 | `scaffold` `surface` `card` `cardexpand` `divider` `smalltitle` `text` `basiccomponent` | 脚手架、卡片、可展开卡片、分隔线、小标题、文本、设置行基元 |
+| 顶栏 / 底栏 | `topappbar` `progressiveblurtopbar` `topbarmaterial` `bottombar` `tabletnav` | 折叠顶栏、渐进模糊顶栏、顶栏材质状态、底栏、平板导航 |
+| 按钮与选择 | `button` `textbutton` `iconbutton` `checkbox` `switch` `slider` `capsuleslider` `segmentedcontrol` | 按钮、开关、滑块、胶囊选择器、分段控件 |
+| 输入 | `textfield` `nativetextfield` `searchbar` `numberpicker` `daterangecalendar` | 输入框、原生输入框、搜索栏、数字 / 日期区间选择 |
+| 弹层与导航 | `overlaydialog` `overlaypopup` `blurbottomsheet` `dropdown` `navigationback` | 对话框、弹出菜单、底部弹窗、下拉菜单、预测性返回 |
+| 偏好设置 | `arrowpreference` `checkboxpreference` `switchpreference` | 设置页条目 |
+| 进度 | `progressbar` `progressindicator` | 进度条、线性 / 环形 / 无限加载指示器 |
+| 动效与特效 | `anim` `motion` `ripple` `background` `window` `colorpalette` | 弹簧、形变转场、弧形弯折、水波纹、背景特效、屏幕圆角、取色器 |
+| 图标 | `icon` | 160+ 矢量图标：`NexioIcons.Basic.*` 是 8 个基础集，其余每个名字提供默认与 `Light / Normal / Regular / Medium / Demibold` 五档粗细 |
 
-## 构建
+`couigradientblur`（COUI 两遍可变半径高斯）是内部实现，没有公开入口，供 `ProgressiveBlurTopBar` 的模糊带使用。
 
-需要 JDK 17+，Android 目标需要 Android SDK（`ANDROID_HOME` 或 `local.properties`）。
+## 几个值得先知道的点
+
+**下拉菜单的二级。** `DropdownItem.children` 非空即为可展开项：本行不可选中，点按在原地叠出下一层，下一层首行是本项（箭头顺时针转 90°），分割线之后才是子项。二级展开时叠一层透明拦截区，点空白先收二级、再点才收菜单；预测性返回手势则直接收整块（进度逐帧接到收起动画上）。`MorphDropdownMenu` 是 42dp 玻璃按钮形变成面板，`OptionDropdownMenu` 是设置项行 + 弹层，两者共用同一套二级行、面板与动画状态；滑选时悬停即可展开二级并连续滑选。
+
+**滚动边缘只有一个真相。** `Modifier.scrollEdge(state, behavior)` 把滚动容器的真实位移写进 `behavior.edge`（`SharedScrollBehavior.edge`）。三种容器（LazyList / 普通 `ScrollState` / 交错网格）各有两版：显式传 `behavior` 的，和不传、改读 `LocalScrollEdgeState` 的环境版。同一页有多个滚动容器时（分页预组合、并列分栏），传 `edge: ScrollEdgeState?` 把非当前容器摘出去（传 null 即只回弹、不参与材质判定）。`ScrollEdgeState` 提供 `scrolledPx`、`overScrollPx`、`pushedUpPx` 与 `isUnderEdge(thresholdPx)`；顶栏材质出现的阈值固定在 `TopBarMaterialThreshold = 10.dp`。
+
+**顶栏一页一个材质状态。** `CollapsibleTopAppBar` 拿 `TopBarMaterialState`，挂在下方的头部组件必须读同一个实例（`LocalTopBarMaterial`），各建一份必然差一帧。`alpha` 是绘制期读取的 lambda，逐帧变化不进组合。
+
+**滑动触感。** `Modifier.scrollEndHaptic(orientation = Orientation.Horizontal)` 在甩到边界时给一次反馈，方向和滚动方向一致。
+
+**滑块吸附。** `Slider(settleToKeyPoints = true, keyPoints = listOf(...))`：抬手、甩动、点按都直接落到最近锚点；`magnetThreshold` 控制吸附范围。
+
+**弹窗采样。** `OverlayDialog` 的 `liquidGlassBackdrop` 默认读 `LocalOverlayDialogBackdrop.current`（宿主下发的弹窗专用层）；页面侧统一用 `overlayDialogBackdrop(pageBackdrop)` 判定：宿主显式提供了弹窗层就用它，否则回落到整页采样层。
+
+## 构建与测试
+
+需要 JDK 17+；Android 目标需要 Android SDK（`ANDROID_HOME` 或 `local.properties`）。
 
 ```bash
-./gradlew :nexioui:jvmTest                 # JVM 编译 + 测试
-./gradlew :nexioui:compileKotlinIosSimulatorArm64   # iOS 编译（需 macOS）
-./gradlew :nexioui:publishToMavenLocal     # 本地发布，验证产物
+./gradlew :nexioui:jvmTest                          # JVM 编译 + Compose 契约测试
+./gradlew :nexioui:assembleAndroidMain              # Android 编译
+./gradlew :nexioui:compileKotlinIosSimulatorArm64   # iOS 编译（macOS，需 softglass 源码并排）
+./gradlew :nexioui:publishToMavenLocal              # 本地发布，验证产物
 ```
 
-发布：仓库打 tag 后由 JitPack 构建，坐标为 `com.github.HaoZai000.NexioUI:nexioui:<tag>`。
+iOS 编译依赖 `settings.gradle.kts` 里的复合构建：同级目录存在 `softglass` 源码时替换坐标，不存在则回落到 JitPack——而 JitPack 没有 iOS klib，所以纯二进制方式编不了 iOS。CI 的做法是把 SoftGlass 仓库 checkout 到同级目录再编译，其中 `ref: 0.1.5` 是硬编码，升 SoftGlass 时要同步改这里和 `gradle/libs.versions.toml`。
+
+发布：仓库打 tag 后由 JitPack 构建（`-Pnexioui.ios=false`，只出 Android / JVM），坐标为 `com.github.HaoZai000.NexioUI:nexioui:<tag>`。
 
 ## 第三方与许可
 
-本项目以 [Apache License 2.0](LICENSE) 开源。部分控件派生自同样使用 Apache-2.0 的开源项目，另有少量视觉参数参考自 HyperOS / COUI，详见 [NOTICE](NOTICE)。使用或再分发前请一并阅读。
+本项目以 [Apache License 2.0](LICENSE) 开源。部分控件派生自同样使用 Apache-2.0 的 [compose-miuix-ui](https://github.com/miuix-kotlin-multiplatform/miuix)（控件、偏好设置项、overscroll、弹簧与搜索栏）与 AndroidLiquidGlass-kmp（拖拽形变动画）；液态玻璃材质以依赖形式来自 [SoftGlass](https://github.com/HaoZai000/SoftGlass)。另有少量动效参数与视觉表现参考小米 HyperOS 开机引导与 COUI。完整清单见 [NOTICE](NOTICE)，使用或再分发前请一并阅读。

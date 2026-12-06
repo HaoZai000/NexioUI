@@ -2,6 +2,20 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 新增
+
+- `MorphDropdownMenu`（按钮形变下拉菜单）：42dp 玻璃按钮形变为面板，内容为菜单项；支持可选二级菜单。
+- `OptionDropdownMenu`（选项下拉菜单）：设置项行 + 弹层，`DropdownItem.children` 非空即可展开二级。
+- 二级菜单统一行为：点可展开项在其上叠一层，首行为该项本身（箭头顺时针转 90°），分割线后为子项；返回键先收二级。
+- `MorphDropdownMenu(baseStyle = ...)` 可替换玻璃基准样式，默认 `NexioGlassStyle`。
+
+### 调整
+
+- 下拉条目 `summary` 字号 14sp、与标题间距 2dp。
+- 列表下拉菜单的二级路径整体重做：与形变菜单共用二级行、面板和动画状态；锚点改为浮点窗口坐标，消除闪烁、文字叠印与 1dp 偏移。
+
 ## [0.1.2] - 2026-11-24
 
 ### 新增

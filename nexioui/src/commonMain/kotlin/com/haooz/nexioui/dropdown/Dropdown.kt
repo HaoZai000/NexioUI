@@ -1,11 +1,16 @@
 package com.haooz.nexioui.dropdown
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -14,6 +19,7 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -23,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlendModeColorFilter
 import androidx.compose.ui.graphics.Color
@@ -65,7 +72,11 @@ fun RowScope.DropdownArrowEndAction(
 /**
  * 单个下拉条目。
  *
- * 条目自带圆角裁剪与选中底色；弹窗面板存在拖选手势时，点击交给面板统一处理。
+ * 条目自带圆角裁剪与选中底色；面板存在拖选手势时，点按交给面板统一处理。
+ * 带 `children` 的条目为子菜单入口：右侧显示箭头，点按原地展开下一层。
+ *
+ * @param submenuExpanded 是否已展开到本级子菜单，箭头据此转到 90°。
+ * @param submenuArrowStartDegrees 箭头起始角度：进入子级为 0，返回上级为 90。
  */
 @Composable
 fun DropdownImpl(
@@ -76,11 +87,14 @@ fun DropdownImpl(
     dropdownColors: DropdownColors = DropdownDefaults.dropdownColors(),
     enabled: Boolean = item.enabled,
     dialogMode: Boolean = false,
-    hasSubmenu: Boolean = false,
+    submenuExpanded: Boolean = false,
+    submenuArrowStartDegrees: Float = 0f,
     isFirst: Boolean = index == 0,
     isLast: Boolean = index == optionSize - 1,
     onSelectedIndexChange: (Int) -> Unit,
+    onHoverSettled: (() -> Unit)? = null,
 ) {
+    val hasSubmenu = item.hasChildren
     val backgroundColor = if (isSelected) {
         dropdownColors.selectedContainerColor
     } else {
@@ -121,7 +135,7 @@ fun DropdownImpl(
     }
 
     val currentOnSelectedIndexChange by rememberUpdatedState(onSelectedIndexChange)
-    // 弹窗面板会下发拖选状态；对话场景为 null，行为不变
+    // 面板存在时由面板手势统一处理点按与滑选；对话模式为 null。
     val dragSelectState = LocalDropdownPanelDragSelect.current
     val role = if (hasSubmenu) Role.Button else Role.RadioButton
     Row(
@@ -129,18 +143,20 @@ fun DropdownImpl(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .padding(
-                start = 8.dp,
-                end = 8.dp,
-                top = if (isFirst) 8.dp else 0.dp,
-                bottom = if (isLast) 8.dp else 0.dp,
+                start = DropdownRowOuterInset,
+                end = DropdownRowOuterInset,
+                top = if (isFirst) DropdownRowOuterInset else 0.dp,
+                bottom = if (isLast) DropdownRowOuterInset else 0.dp,
             )
             .clip(ContinuousRoundedRectangle(17.dp))
             .drawBehind { drawRect(backgroundColorState.value) }
             .then(
                 if (dragSelectState != null) {
-                    // 面板手势层统一负责点按与滑动，条目上不再挂 clickable
                     Modifier
-                        .dropdownPanelEntry(enabled = enabled) {
+                        .dropdownPanelEntry(
+                            enabled = enabled,
+                            onHoverSettled = onHoverSettled,
+                        ) {
                             currentOnSelectedIndexChange(index)
                         }
                         .semantics {
@@ -169,6 +185,8 @@ fun DropdownImpl(
             horizontalArrangement = Arrangement.Start,
         ) {
             item.icon?.let { it(IconCellModifier) }
+            // 与二级行保持同一图标间距，避免二级首行盖上时文字横向跳动。
+            if (item.icon != null) Spacer(modifier = Modifier.size(10.dp))
             Column {
                 NexioText(
                     text = item.text,
@@ -179,8 +197,10 @@ fun DropdownImpl(
                 item.summary?.let {
                     NexioText(
                         text = it,
+                        // 与二级行字号一致，盖上时视觉连续。
                         fontSize = NexioTheme.textStyles.body2.fontSize,
                         color = summaryColor,
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
             }
@@ -195,12 +215,28 @@ fun DropdownImpl(
             val chevronColorFilter = remember(chevronColor) {
                 BlendModeColorFilter(chevronColor, BlendMode.SrcIn)
             }
-            Image(
+            // 展开时顺时针转 90°（→ 变 ↓）；起始角度随导航方向决定，返回上级就是反向播放。
+            val rotation = remember { Animatable(submenuArrowStartDegrees) }
+            LaunchedEffect(submenuExpanded) {
+                rotation.animateTo(
+                    targetValue = if (submenuExpanded) 90f else 0f,
+                    animationSpec = spring(dampingRatio = 0.8f, stiffness = 620f),
+                )
+            }
+            Box(
                 modifier = ChevronIconBaseModifier,
-                imageVector = NexioIcons.Basic.ArrowRight,
-                colorFilter = chevronColorFilter,
-                contentDescription = null,
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    // 旋转挂在图标本体（而不是带 padding 的外框）上，绕自身中心转。
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .rotate(rotation.value),
+                    imageVector = NexioIcons.Basic.ArrowRight,
+                    colorFilter = chevronColorFilter,
+                    contentDescription = null,
+                )
+            }
         } else {
             val checkColorFilter = remember(checkColor) {
                 BlendModeColorFilter(checkColor, BlendMode.SrcIn)
@@ -269,6 +305,10 @@ data class DropdownItem(
     val onClick: (() -> Unit)? = null,
     val icon: @Composable ((Modifier) -> Unit)? = null,
     val summary: String? = null,
+    /**
+     * 子菜单内容。非空即为可展开项：本项不可选中，点按原地展开下一层，
+     * 下一层首行是本项，分割线之后是这些子项。
+     */
     val children: List<DropdownItem>? = null,
 ) {
     constructor(
@@ -280,9 +320,21 @@ data class DropdownItem(
         icon = icon,
         summary = summary,
     )
+
+    /** 是否为子菜单入口。 */
+    val hasChildren: Boolean get() = !children.isNullOrEmpty()
 }
 
-/** 下拉默认尺寸与配色。 */
+/** 菜单行在面板内的左右内缩；一级锚点换算与二级面板共用。 */
+internal val DropdownRowOuterInset: Dp = 8.dp
+
+/**
+ * 二级材质可见度曲线：展开时更早出现，收起时更晚消失。
+ * 高度仍由原始 progress 驱动，仅材质与阴影使用此曲线。
+ */
+internal fun dropdownSubmenuMaterialAlpha(progress: Float, expanding: Boolean): Float =
+    (progress * if (expanding) 10f else 6f).coerceIn(0f, 1f)
+
 object DropdownDefaults {
     val MinHeight: Dp = 56.dp
     val MinWidth: Dp = 200.dp

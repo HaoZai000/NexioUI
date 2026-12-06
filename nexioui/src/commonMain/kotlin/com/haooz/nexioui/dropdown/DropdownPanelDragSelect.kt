@@ -14,6 +14,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,16 +74,16 @@ const val GlassDragPressScaleDp = 2f
 private const val DragSelectReadyFraction = 0.98f
 private val ScrollTapSlop = 12.dp
 
-/** 遮罩形态：Fade 逐项淡变；Sliding 面板层一整块连贯移动。 */
+/** 遮罩形态：Fade 逐项淡变；Sliding 整块连贯滑动。 */
 enum class DropdownMaskMode { Fade, Sliding }
 
-/** Sliding 遮罩几何弹簧；侧栏分组项上移复用同一条曲线，保证与遮罩同步。 */
+/** Sliding 遮罩几何弹簧；侧栏分组项上移复用同一条曲线以保持同步。 */
 internal val DropdownMaskSpring =
     spring<Float>(dampingRatio = 0.85f, stiffness = 700f, visibilityThreshold = 0.01f)
 private const val DropdownMaskFadeInMs = 90
 private const val DropdownMaskFadeOutMs = 220
 
-/** Sliding 几何目标快照；作为 snapshotFlow 的发射值按值去重。 */
+/** Sliding 几何目标快照；snapshotFlow 按值去重。 */
 private data class TargetGeom(
     val start: Float,
     val end: Float,
@@ -102,7 +103,7 @@ data class DragTransform(
 /**
  * 按压缩放 + 沿拖动方向拉伸 + tanh 阻尼位移。
  *
- * 长条控件需要传 `shapeAspectRatio = 1f`，否则纵向拉伸会被比例惩罚吃掉。
+ * 长条控件需传 `shapeAspectRatio = 1f`，否则纵向拉伸会被比例惩罚吃掉。
  */
 fun computeDragTransform(
     width: Float,
@@ -132,20 +133,24 @@ fun computeDragTransform(
     )
 }
 
-/** 滑选轴向。登记 / 命中 / 手势三处同轴。 */
+/** 滑选轴向。登记、命中与手势三处共用。 */
 enum class DragSelectAxis { Vertical, Horizontal }
 
 /** 菜单项登记信息。 */
 class DropdownPanelEntry internal constructor() {
     internal var start = 0f
     internal var end = 0f
-    /** Sliding 几何：用 snapshot 状态，展开 / 形变恢复时布局矩形变化能触发遮罩跟随。 */
+    /** Sliding 遮罩几何；用 snapshot 状态，形变或布局变化时遮罩能跟随。 */
     internal var maskLeft by mutableFloatStateOf(0f)
     internal var maskTop by mutableFloatStateOf(0f)
     internal var maskRight by mutableFloatStateOf(0f)
     internal var maskBottom by mutableFloatStateOf(0f)
     internal var coordinates: LayoutCoordinates? = null
     internal var action: (() -> Unit)? = null
+    /** 命中层级：一级 0，二级 1；只命中当前最高层。 */
+    internal var layer = 0
+    /** 静止悬停 0.5s 后触发；叶子项为 null。 */
+    internal var hoverAction: (() -> Unit)? = null
     internal var enabled = true
 }
 
@@ -164,7 +169,7 @@ class DropdownPanelDragSelectState(
     var selected by mutableStateOf<DropdownPanelEntry?>(null)
         internal set
 
-    /** Sliding 的几何目标；滑出面板时钳到最近项。 */
+    /** Sliding 几何目标；滑出面板时钳到最近项。 */
     var maskTarget by mutableStateOf<DropdownPanelEntry?>(null)
         internal set
 
@@ -175,7 +180,28 @@ class DropdownPanelDragSelectState(
     var panelTopInRoot by mutableFloatStateOf(0f)
     var panelLeftInRoot by mutableFloatStateOf(0f)
 
-    internal var maskContainer: LayoutCoordinates? = null
+    /** 是否处于按住拖拽中；二级展开后据此保活一级手势。 */
+    var isDragging by mutableStateOf(false)
+        internal set
+
+    /** 指针移动计数；悬停计时用它判定“是否静止”。 */
+    var moveVersion by mutableIntStateOf(0)
+        internal set
+
+    private var lastAxisPosition = 0f
+
+    /** 悬停动作触发后抑制再次触发，直到指针移动；避免收起后原地又展开。 */
+    internal var hoverSuppressed = false
+
+    internal fun suppressHover() {
+        hoverSuppressed = true
+    }
+
+    // 滑选遮罩按层各用一份容器，避免一级/二级共享 state 时互相改写坐标基准。
+    private val maskContainers = mutableMapOf<Int, LayoutCoordinates?>()
+
+    /** 一级内容层坐标：行据此取未受面板按压缩放影响的相对位置。 */
+    internal var panelCoordinates: LayoutCoordinates? = null
 
     internal fun register(entry: DropdownPanelEntry) {
         if (!entries.contains(entry)) entries.add(entry)
@@ -187,7 +213,6 @@ class DropdownPanelDragSelectState(
         if (selected === entry) selected = null
     }
 
-    /** 条目登记常驻选中态；Sliding 遮罩据此在非滑选时归位。 */
     internal fun setPinned(entry: DropdownPanelEntry, pinned: Boolean) {
         if (pinned) {
             if (!selectedEntries.contains(entry)) selectedEntries.add(entry)
@@ -204,7 +229,7 @@ class DropdownPanelDragSelectState(
     /** 只走布局链，不含 graphicsLayer 矩阵，形变时结果恒定。 */
     internal fun updateItemRect(entry: DropdownPanelEntry) {
         val coordinates = entry.coordinates ?: return
-        val container = maskContainer ?: return
+        val container = maskContainers[entry.layer] ?: return
         if (!coordinates.isAttached || !container.isAttached) return
         val position = container.localPositionOf(coordinates, Offset.Zero)
         val left = position.x
@@ -220,25 +245,43 @@ class DropdownPanelDragSelectState(
         entry.maskBottom = bottom
     }
 
-    /** 容器坐标就绪后全量补算。 */
-    internal fun updateMaskContainer(container: LayoutCoordinates) {
-        maskContainer = container
-        for (entry in entries) updateItemRect(entry)
+    /** 容器坐标就绪后补算该层。 */
+    internal fun updateMaskContainer(layer: Int, container: LayoutCoordinates) {
+        maskContainers[layer] = container
+        for (entry in entries) if (entry.layer == layer) updateItemRect(entry)
+    }
+
+    internal fun updatePointer(position: Float) {
+        hoverSuppressed = false
+        lastAxisPosition = position
+        moveVersion++
+    }
+
+    /** 布局层级变化后按最后指针位置重新命中（如二级刚展开）。 */
+    internal fun retarget() {
+        if (isDragging) hitTest(lastAxisPosition)
     }
 
     internal fun hitTest(position: Float): DropdownPanelEntry? {
-        val hit = entries.firstOrNull { it.enabled && position >= it.start && position < it.end }
+        val layer = activeLayer()
+        val hit = entries.firstOrNull {
+            it.enabled && it.layer == layer && position >= it.start && position < it.end
+        }
         selected = hit
-        maskTarget = hit ?: nearestEntry(position)
+        maskTarget = hit ?: nearestEntry(position, layer)
         return hit
     }
 
-    /** 未命中时钳到最近项：滑到底 = 末项、滑到顶 = 首项。 */
-    private fun nearestEntry(position: Float): DropdownPanelEntry? {
+    /** 当前参与命中的最高层；二级 entries 存在时一级不再命中。 */
+    private fun activeLayer(): Int =
+        entries.filter { it.enabled }.maxOfOrNull { it.layer } ?: 0
+
+    /** 未命中时钳到最近项：滑到底为末项、滑到顶为首项。 */
+    private fun nearestEntry(position: Float, layer: Int): DropdownPanelEntry? {
         var nearest: DropdownPanelEntry? = null
         var best = Float.MAX_VALUE
         for (entry in entries) {
-            if (!entry.enabled) continue
+            if (!entry.enabled || entry.layer != layer) continue
             val distance = abs((entry.start + entry.end) * 0.5f - position)
             if (distance < best) {
                 best = distance
@@ -250,7 +293,7 @@ class DropdownPanelDragSelectState(
 
     internal fun clear() {
         selected = null
-        // 归位到常驻选中项；松手无命中时别让遮罩停在最近项
+        // 归位到常驻选中项，避免遮罩停在最近项。
         maskTarget = null
     }
 }
@@ -259,27 +302,33 @@ class DropdownPanelDragSelectState(
 val LocalDropdownPanelDragSelect =
     compositionLocalOf<DropdownPanelDragSelectState?> { null }
 
+/** 当前条目所属命中层级：一级 0，二级 1。 */
+internal val LocalDropdownDragLayer = compositionLocalOf { 0 }
+
 /**
  * 面板唯一手势。
  *
- * Sliding 模式还需另挂 [dropdownPanelSlidingMask]；菜单项不能再挂 clickable。
+ * Sliding 模式还需另挂 [dropdownPanelSlidingMask]，菜单项不能再挂 clickable。
  * `fraction` 必须现读，`pointerInput(Unit)` 只执行一次。
+ *
+ * @param enabled 为 false 时本次手势完全不参与，避免把上层已消费的点击再收一遍而穿透。
  */
 fun Modifier.dropdownPanelDragSelect(
     state: DropdownPanelDragSelectState,
     fraction: () -> Float,
     hapticFeedback: HapticFeedback,
+    enabled: () -> Boolean = { true },
 ): Modifier = composed {
-    dragSelectGestures(state, fraction, hapticFeedback)
+    dragSelectGestures(state, fraction, hapticFeedback, enabled)
 }
 
-/**
- * Sliding 遮罩：画在内容之上，挂在装菜单项的容器上。
- */
+/** Sliding 遮罩：画在内容之上，挂在装菜单项的容器上。 */
 fun Modifier.dropdownPanelSlidingMask(
     state: DropdownPanelDragSelectState,
     shape: Shape? = null,
     highlightPadding: PaddingValues = PaddingValues(0.dp),
+    /** 只跟随指定层级的条目；一级 0、二级 1，避免两级遮罩互相串。 */
+    layerFilter: Int? = null,
 ): Modifier = composed {
     if (state.maskMode != DropdownMaskMode.Sliding) return@composed Modifier
 
@@ -289,11 +338,12 @@ fun Modifier.dropdownPanelSlidingMask(
     /** 非滑选轴边界（容器局部坐标），不进 snapshot。 */
     val maskCross = remember { floatArrayOf(0f, 0f) }
 
-    // 几何目标：滑选跟手，松手 / 未滑选时归到常驻选中项。
-    // 读矩形四个值（而不只是 entry 引用）：展开 / 形变恢复时布局矩形变化，遮罩才能跟着走。
+    // 几何目标：滑选跟手，松手或未滑选时归到常驻选中项。
+    // 读取矩形四个值（而非仅 entry 引用），形变恢复时遮罩能跟着走。
     LaunchedEffect(state) {
         snapshotFlow {
             val target = state.maskTarget ?: state.pinnedEntry ?: return@snapshotFlow null
+            if (layerFilter != null && target.layer != layerFilter) return@snapshotFlow null
             val horizontal = state.axis == DragSelectAxis.Horizontal
             TargetGeom(
                 start = if (horizontal) target.maskLeft else target.maskTop,
@@ -315,9 +365,17 @@ fun Modifier.dropdownPanelSlidingMask(
             }
         }
     }
-    // 透明度：滑选中或有常驻选中项时常亮
+    // 透明度：滑选中或有常驻选中项时常亮；手势进入其他层级时本层隐藏。
     LaunchedEffect(state) {
-        snapshotFlow { state.selected != null || state.pinnedEntry != null }.collectLatest { visible ->
+        snapshotFlow {
+            val sel = state.selected
+            if (sel != null) {
+                layerFilter == null || sel.layer == layerFilter
+            } else {
+                val pinned = state.pinnedEntry
+                pinned != null && (layerFilter == null || pinned.layer == layerFilter)
+            }
+        }.collectLatest { visible ->
             maskAlpha.animateTo(
                 if (visible) 1f else 0f,
                 tween(if (visible) DropdownMaskFadeInMs else DropdownMaskFadeOutMs),
@@ -329,7 +387,7 @@ fun Modifier.dropdownPanelSlidingMask(
     val maskColor = dropdownPanelEntryHighlightColor(appDark)
     val maskShape = remember(shape) { shape ?: ContinuousRoundedRectangle(17.dp) }
     Modifier
-        .onGloballyPositioned { state.updateMaskContainer(it) }
+        .onGloballyPositioned { state.updateMaskContainer(layerFilter ?: 0, it) }
         .drawWithContent {
             drawContent()
             val alpha = maskAlpha.value
@@ -358,12 +416,15 @@ private fun Modifier.dragSelectGestures(
     state: DropdownPanelDragSelectState,
     fraction: () -> Float,
     hapticFeedback: HapticFeedback,
+    enabled: () -> Boolean,
 ): Modifier = pointerInput(Unit) {
     val scrollSlop = ScrollTapSlop.toPx()
     val axisPosition: (Offset) -> Float =
         if (state.axis == DragSelectAxis.Horizontal) ({ it.x }) else ({ it.y })
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        // 上层已吃掉本次点击（如二级菜单展开）时直接退出，等抬手后重新开始。
+        if (!enabled()) return@awaitEachGesture
         if (fraction() < DragSelectReadyFraction) return@awaitEachGesture
         if (!state.fitsOnScreen) {
             state.hitTest(axisPosition(down.position))
@@ -385,21 +446,29 @@ private fun Modifier.dragSelectGestures(
             return@awaitEachGesture
         }
         down.consume()
+        state.isDragging = true
+        state.updatePointer(axisPosition(down.position))
         var lastHit = state.hitTest(axisPosition(down.position))
-        while (true) {
-            val change = awaitPointerEvent()
-                .changes.fastFirstOrNull { it.id == down.id } ?: break
-            if (!change.pressed) break
-            val hit = state.hitTest(axisPosition(change.position))
-            if (hit != null && hit !== lastHit) {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        try {
+            while (true) {
+                val change = awaitPointerEvent()
+                    .changes.fastFirstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                val position = axisPosition(change.position)
+                state.updatePointer(position)
+                val hit = state.hitTest(position)
+                if (hit != null && hit !== lastHit) {
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                lastHit = hit
+                change.consume()
             }
-            lastHit = hit
-            change.consume()
+            val hit = state.selected
+            state.clear()
+            hit?.action?.invoke()
+        } finally {
+            state.isDragging = false
         }
-        val hit = state.selected
-        state.clear()
-        hit?.action?.invoke()
     }
 }
 
@@ -449,9 +518,9 @@ private fun DrawScope.drawShapedRect(rect: Rect, shape: Shape, color: Color) {
 }
 
 /**
- * 菜单项：登记区间 + 容器局部矩形 + Fade 遮罩。
+ * 菜单项：登记区间与容器局部矩形，并按 Fade 模式绘制遮罩。
  *
- * 必须放在项底色绘制之后，否则高亮会被不透明白底吞掉。
+ * 必须在项底色绘制之后，否则高亮会被不透明白底吞掉。
  */
 @Composable
 fun Modifier.dropdownPanelEntry(
@@ -460,9 +529,12 @@ fun Modifier.dropdownPanelEntry(
     highlightPadding: PaddingValues = PaddingValues(0.dp),
     highlightShape: Shape = RectangleShape,
     selected: Boolean = false,
+    layer: Int? = null,
+    onHoverSettled: (() -> Unit)? = null,
     action: () -> Unit,
 ): Modifier = composed {
     val dragSelect = state ?: LocalDropdownPanelDragSelect.current
+    val resolvedLayer = layer ?: LocalDropdownDragLayer.current
     val entry = remember(dragSelect) { DropdownPanelEntry() }
     DisposableEffect(dragSelect, entry) {
         dragSelect?.register(entry)
@@ -471,6 +543,8 @@ fun Modifier.dropdownPanelEntry(
     SideEffect {
         entry.action = action
         entry.enabled = enabled
+        entry.layer = resolvedLayer
+        entry.hoverAction = onHoverSettled
         if (dragSelect != null) dragSelect.setPinned(entry, selected)
     }
     val registered = this.onGloballyPositioned {

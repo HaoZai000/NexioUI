@@ -4,7 +4,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
@@ -26,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -41,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -73,11 +77,15 @@ import com.haooz.nexioui.overlaydialog.NexioDialogEntry
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.GlassEffectScope
+import com.haooz.softglass.backdrop.backdrops.layerBackdrop
+import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
+import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.glass.BrightLargeTone
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
+import com.haooz.softglass.glass.ThemeFill
 import com.haooz.softglass.glass.applySoftGlass
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
@@ -86,32 +94,32 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-// 进场：尺寸 spring 0.77/220，锚点迁移 spring 0.77/420
+// 进场：尺寸 spring 0.77/220，锚点迁移 spring 0.77/420。
 private val FractionEnterAnimSpec =
     spring<Float>(dampingRatio = 0.77f, stiffness = 220f, visibilityThreshold = 0.0001f)
-// 退场：尺寸 spring 0.85/650，锚点迁移 tween(340)
+// 退场：尺寸 spring 0.85/650，锚点迁移 tween(340)。
 private val FractionExitAnimSpec =
     spring<Float>(dampingRatio = 0.85f, stiffness = 650f, visibilityThreshold = 0.0001f)
 private val OriginEnterAnimSpec =
     spring<Float>(dampingRatio = 0.77f, stiffness = 420f, visibilityThreshold = 0.0001f)
 private val OriginExitAnimSpec =
     tween<Float>(340, easing = CubicBezierEasing(0.0f, 0.0f, 0.0f, 1.0f))
-/** 预测性返回取消后弹回展开态 */
+/** 预测性返回取消后弹回展开态。 */
 private val BackCancelAnimSpec = tween<Float>(150)
 
 /** 面板圆角。 */
 private val PanelCornerRadius = 25.dp
 
-/** 面板向外投射阴影预留的留白。 */
+/** 面板外投影预留的留白。 */
 private val PopupShadowPadding = 24.dp
 
 /** 玻璃盒为 spring 过冲额外撑出的余量。 */
 private val PopupOvershootRoom = 14.dp
 
-/** 弹窗内容相对面板的额外占位，定位时需扣回来。 */
+/** 弹窗内容相对面板的额外占位，定位时需扣回。 */
 private val PopupChrome = PopupShadowPadding + PopupOvershootRoom
 
-/** 下拉弹窗相对锚点的补偿量。 */
+/** 弹窗相对锚点的补偿。 */
 private val DropdownAnchorOffsetX = 7.dp
 private val DropdownAnchorOffsetY = 5.dp
 
@@ -138,7 +146,7 @@ internal class DropdownPopupAnchors {
     var showAbove: Boolean = false
 }
 
-/** 下拉弹窗定位：优先向下展开，空间不足翻到上方，最后居中。 */
+/** 下拉弹窗定位：优先向下，空间不足翻到上方，最后居中；水平按对齐方式并钳制在窗口内。 */
 private class DropdownPopupPositionProvider(
     private val offsetX: Int,
     private val offsetY: Int,
@@ -146,6 +154,7 @@ private class DropdownPopupPositionProvider(
     private val safeTop: Int,
     private val safeBottom: Int,
     private val alignEnd: Boolean,
+    private val alignBelow: Boolean,
     private val anchors: DropdownPopupAnchors,
 ) : PopupPositionProvider {
     override fun calculatePosition(
@@ -168,6 +177,11 @@ private class DropdownPopupPositionProvider(
         val panelTop: Int
         val showAbove: Boolean
         when {
+            // 二级菜单必须从该行向下生长，翻到上方首行会对不齐。
+            alignBelow -> {
+                panelTop = anchorBounds.top - offsetY
+                showAbove = false
+            }
             spaceBelow > panelHeight -> {
                 panelTop = anchorBounds.top - offsetY
                 showAbove = false
@@ -201,9 +215,15 @@ private class DropdownPopupPositionProvider(
 /**
  * 弹层宿主：负责进出场动画、锚点定位与面板绘制。
  *
- * 与对话框一样挂进 Scaffold 的弹层宿主，在同一个窗口里绘制 —— 不用独立 `Popup` 窗口。
- * 独立窗口拿不到宿主窗口的 NavigationEventDispatcher（返回键 / 预测性返回全部失效），
- * 而且窗口销毁晚于组合，退场时会闪一帧空白。
+ * 与对话框一样挂进 Scaffold 的弹层宿主，在同一窗口绘制 —— 独立 `Popup` 窗口拿不到
+ * NavigationEventDispatcher（返回键 / 预测性返回失效），且窗口销毁晚于组合会闪一帧空白。
+ *
+ * @param anchorBoundsOverride 锚点覆盖：非空时改用调用方给的窗口矩形。
+ * @param dragSelectEnabled 面板滑选手势是否参与本次事件；二级展开时传 false。
+ * @param contentFade 内容是否随进度淡出；二级菜单传 false，避免一级行硬隐藏时出现空白。
+ * @param submenuProgress 二级展开进度；一级面板据此退后（缩放 + 压暗）。
+ * @param alignBelow 强制从锚点向下展开（二级菜单用），不做翻转。
+ * @param contentScaleOnEnter 进场是否缩放内容；二级菜单传 false，由面板矩形直接裁剪高度。
  */
 @Composable
 internal fun DropdownPopupLayout(
@@ -221,17 +241,29 @@ internal fun DropdownPopupLayout(
     alignEnd: Boolean = true,
     anchorOffsetX: Dp = DropdownAnchorOffsetX,
     anchorOffsetY: Dp = DropdownAnchorOffsetY,
+    anchorBoundsOverride: (() -> IntRect)? = null,
+    dragSelectEnabled: () -> Boolean = { true },
+    contentFade: Boolean = true,
+    onPanelWindowRect: ((IntRect) -> Unit)? = null,
+    submenuProgress: () -> Float = { 0f },
+    submenuState: DropdownSubmenuState? = null,
+    submenuMounted: Boolean = false,
+    onScrimClick: () -> Unit = onDismissRequest,
+    alignBelow: Boolean = false,
+    contentScaleOnEnter: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val fractionProgress = remember { Animatable(0f) }
     val originProgress = remember { Animatable(0f) }
-    val backProgress = remember { Animatable(0f) }
+    // 返回收起进度，仅作为乘子与 fraction/origin 相乘：
+    // 预测性手势和普通返回都驱动同一个乘子，因此同一进度下视觉完全一致。
+    val backDismiss = remember { Animatable(0f) }
     val backScope = rememberCoroutineScope()
     val currentOnDismiss by rememberUpdatedState(onDismissRequest)
     val currentOnDismissFinished by rememberUpdatedState(onDismissFinished)
     val internalVisible = remember { mutableStateOf(false) }
 
-    // 锚点：本组合位于触发区所在行内，父节点就是触发区。取窗口坐标供弹层定位。
+    // 锚点：本组合位于触发区所在行内，父节点即触发区，取窗口坐标供弹层定位。
     val anchorBounds = remember { mutableStateOf(IntRect.Zero) }
     Spacer(
         modifier = Modifier.onGloballyPositioned { coordinates ->
@@ -247,27 +279,35 @@ internal fun DropdownPopupLayout(
     )
 
     val navBackState = rememberNavigationBack()
-    val predictiveBackEnabled = LocalNexioPredictiveBackEnabled.current
+    val predictiveBackEnabled by rememberUpdatedState(LocalNexioPredictiveBackEnabled.current)
     navBackState.handler(
         enabled = show,
-        onBackCompleted = { currentOnDismiss.invoke() },
+        onBackCompleted = {
+            // 退回普通退场，和点空白走同一套动画；把已完成的手势进度并入原始进度。
+            backScope.launch {
+                val visible = (1f - backDismiss.value).coerceIn(0f, 1f)
+                if (visible < 1f) {
+                    fractionProgress.snapTo(fractionProgress.value * visible)
+                    originProgress.snapTo(originProgress.value * visible)
+                    backDismiss.snapTo(0f)
+                }
+                currentOnDismiss.invoke()
+            }
+        },
         onBackCancelled = {
             backScope.launch {
-                if (backProgress.value > 0f) {
-                    fractionProgress.animateTo(1f, BackCancelAnimSpec)
-                    originProgress.animateTo(1f, BackCancelAnimSpec)
-                    backProgress.snapTo(0f)
+                if (backDismiss.value > 0f) {
+                    // 取消：同一乘子退回 0，恢复展开态。
+                    backDismiss.animateTo(0f, BackCancelAnimSpec)
                 }
             }
         },
     )
-    // 手势进度逐帧驱动；单独协程避免手势期间反复取消/重启 LaunchedEffect
+    // 预测性手势进度直接作为收起乘子。
     LaunchedEffect(Unit) {
         snapshotFlow { navBackState.backProgress() }.collect { progress ->
             if (progress != null && predictiveBackEnabled) {
-                backProgress.snapTo(progress)
-                fractionProgress.snapTo(1f - progress)
-                originProgress.snapTo(1f - progress)
+                backDismiss.snapTo(progress.coerceIn(0f, 1f))
             }
         }
     }
@@ -275,15 +315,21 @@ internal fun DropdownPopupLayout(
     LaunchedEffect(show) {
         if (show) {
             internalVisible.value = true
+            // 每次进场复位返回乘子，避免沿用上次返回收起的残留值。
+            backDismiss.snapTo(0f)
             launch { fractionProgress.animateTo(1f, FractionEnterAnimSpec) }
             launch { originProgress.animateTo(1f, OriginEnterAnimSpec) }
         } else {
             if (!internalVisible.value) return@LaunchedEffect
             launch { fractionProgress.animateTo(0f, FractionExitAnimSpec) }
-            // 等锚点动画收尾后再整体退场
+            // 等锚点动画收尾后再整体退场。
             originProgress.animateTo(0f, OriginExitAnimSpec)
             fractionProgress.snapTo(0f)
             originProgress.snapTo(0f)
+            // 先让面板在 fraction=0 的精确几何上完整画完一帧，再摘掉收起态内容。
+            // 只等一帧不够：withFrameNanos 在帧首恢复，随后置 invisible 会让该帧重组就摘掉内容。
+            withFrameNanos { }
+            withFrameNanos { }
             internalVisible.value = false
             currentOnDismissFinished.invoke()
         }
@@ -298,7 +344,7 @@ internal fun DropdownPopupLayout(
 
     if (!show && !internalVisible.value) return
 
-    // 弹层列表：与对话框同一份，renderInRootScaffold 时挂到最外层 Scaffold。
+    // 弹层列表：与对话框同一份；renderInRootScaffold 时挂到最外层 Scaffold。
     val states = if (renderInRootScaffold) {
         LocalNexioRootDialogStates.current ?: LocalNexioDialogStates.current
     } else {
@@ -310,19 +356,30 @@ internal fun DropdownPopupLayout(
         entry.content = {
             DropdownPopupOverlay(
                 show = show,
-                anchorBounds = { anchorBounds.value },
+                anchorBounds = anchorBoundsOverride ?: { anchorBounds.value },
                 maxHeight = maxHeight,
                 liquidGlassBackdrop = liquidGlassBackdrop,
-                fractionProgress = { fractionProgress.value },
-                originProgress = { originProgress.value },
+                fractionProgress = { fractionProgress.value * (1f - backDismiss.value.coerceIn(0f, 1f)) },
+                originProgress = { originProgress.value * (1f - backDismiss.value.coerceIn(0f, 1f)) },
                 onDismissRequest = { currentOnDismiss.invoke() },
                 collapseSize = collapseSize,
                 collapseExtra = collapseExtra,
-                collapseContent = collapseContent,
+                // 与触发区内容共用 internalVisible：置 false 的重组里收起态内容同帧消失、
+                // 触发区内容同帧出现，不会叠印。
+                collapseContent = collapseContent.takeIf { internalVisible.value },
                 dragSelectState = dragSelectState,
                 alignEnd = alignEnd,
                 anchorOffsetX = anchorOffsetX,
                 anchorOffsetY = anchorOffsetY,
+                dragSelectEnabled = dragSelectEnabled,
+                contentScaleOnEnter = contentScaleOnEnter,
+                contentFade = contentFade,
+                onPanelWindowRect = onPanelWindowRect,
+                submenuProgress = submenuProgress,
+                submenuState = submenuState,
+                submenuMounted = submenuMounted,
+                onScrimClick = onScrimClick,
+                alignBelow = alignBelow,
                 content = content,
             )
         }
@@ -333,7 +390,7 @@ internal fun DropdownPopupLayout(
     }
 }
 
-/** 弹层窗口内容：铺满宿主，空白处点击关闭，面板按锚点位置摆放。 */
+/** 弹层窗口内容：铺满宿主，空白处点击关闭，面板按锚点摆放。 */
 @Composable
 private fun DropdownPopupOverlay(
     show: Boolean,
@@ -350,6 +407,15 @@ private fun DropdownPopupOverlay(
     alignEnd: Boolean,
     anchorOffsetX: Dp,
     anchorOffsetY: Dp,
+    dragSelectEnabled: () -> Boolean,
+    contentScaleOnEnter: Boolean,
+    contentFade: Boolean,
+    onPanelWindowRect: ((IntRect) -> Unit)?,
+    submenuProgress: () -> Float,
+    submenuState: DropdownSubmenuState?,
+    submenuMounted: Boolean,
+    onScrimClick: () -> Unit,
+    alignBelow: Boolean,
     content: @Composable () -> Unit,
 ) {
     val anchors = remember { DropdownPopupAnchors() }
@@ -362,9 +428,11 @@ private fun DropdownPopupOverlay(
     val chromePx = with(density) { PopupChrome.roundToPx() }
     val offsetXPx = with(density) { anchorOffsetX.roundToPx() }
     val offsetYPx = with(density) { anchorOffsetY.roundToPx() }
-    // End 对齐 = LTR 下贴锚点右缘、RTL 下贴左缘
+    // End 对齐 = LTR 贴锚点右缘，RTL 贴左缘。
     val resolvedAlignEnd = alignEnd == (layoutDirection == LayoutDirection.Ltr)
-    val positionProvider = remember(chromePx, offsetXPx, offsetYPx, safeTop, safeBottom, resolvedAlignEnd, anchors) {
+    val positionProvider = remember(
+        chromePx, offsetXPx, offsetYPx, safeTop, safeBottom, resolvedAlignEnd, alignBelow, anchors,
+    ) {
         DropdownPopupPositionProvider(
             offsetX = offsetXPx,
             offsetY = offsetYPx,
@@ -372,6 +440,7 @@ private fun DropdownPopupOverlay(
             safeTop = safeTop,
             safeBottom = safeBottom,
             alignEnd = resolvedAlignEnd,
+            alignBelow = alignBelow,
             anchors = anchors,
         )
     }
@@ -381,7 +450,7 @@ private fun DropdownPopupOverlay(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { hostPositionInWindow = it.positionInWindow() }
-            .pointerInput(Unit) { detectTapGestures { onDismissRequest() } }
+            .pointerInput(Unit) { detectTapGestures { onScrimClick() } }
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(
                     constraints.copy(minWidth = 0, minHeight = 0),
@@ -416,6 +485,13 @@ private fun DropdownPopupOverlay(
             collapseExtra = collapseExtra,
             collapseContent = collapseContent,
             dragSelectState = dragSelectState,
+            dragSelectEnabled = dragSelectEnabled,
+            contentScaleOnEnter = contentScaleOnEnter,
+            contentFade = contentFade,
+            onPanelWindowRect = onPanelWindowRect,
+            submenuProgress = submenuProgress,
+            submenuState = submenuState,
+            submenuMounted = submenuMounted,
             content = content,
         )
     }
@@ -434,6 +510,13 @@ private fun DropdownPopupPanel(
     collapseExtra: DpSize,
     collapseContent: (@Composable () -> Unit)?,
     dragSelectState: DropdownPanelDragSelectState?,
+    dragSelectEnabled: () -> Boolean,
+    contentScaleOnEnter: Boolean,
+    contentFade: Boolean,
+    onPanelWindowRect: ((IntRect) -> Unit)?,
+    submenuProgress: () -> Float,
+    submenuState: DropdownSubmenuState?,
+    submenuMounted: Boolean,
     content: @Composable () -> Unit,
 ) {
     val localDensity = LocalDensity.current
@@ -477,7 +560,7 @@ private fun DropdownPopupPanel(
         }
     }
 
-    // 动画期间靠帧号触发重组刷新 shape 实例；静止时不重组
+    // 动画期间靠帧号触发重组刷新 shape 实例；静止时不重组。
     val frame = remember { derivedStateOf { (fractionProgress() * 400f).roundToInt() } }.value
 
     val style = DropdownPanelStyle(
@@ -495,6 +578,9 @@ private fun DropdownPopupPanel(
         originProgress = originProgress,
         isEntering = show,
         anchors = anchors,
+        contentScaleOnEnter = contentScaleOnEnter,
+        contentFade = contentFade,
+        submenuProgress = submenuProgress,
     )
 
     val dragScope = rememberCoroutineScope()
@@ -505,30 +591,32 @@ private fun DropdownPopupPanel(
         )
     }
 
+    // 二级玻璃采样 = 页面采样 + 一级菜单本身：单独录一层一级内容，二级才能采到一级条目。
+    val firstLevelBackdrop = rememberLayerBackdrop()
+    val submenuBackdrop: GlassBackdrop? = if (liquidGlassBackdrop != null) {
+        rememberCombinedBackdrop(liquidGlassBackdrop, firstLevelBackdrop)
+    } else {
+        null
+    }
+
+    // 与 Morph 一致：二级面板和拦截层是一级面板的兄弟，不能把手势挂在祖先容器上，
+    // 否则祖先的 pointerInput 先于二级收到 down，enabled=false 也挡不住穿透。
+    val activeDragState = dragSelectState?.takeIf { dragSelectEnabled() }
+    val panelInteractive = activeDragState != null
     SubcomposeLayout(
         modifier = Modifier
             .padding(PopupShadowPadding)
+            // 二级展开时连按压拉伸一起摘掉，避免二级被一级形变带动。
             .then(
-                if (dragSelectState != null) {
-                    Modifier.dropdownPanelDragSelect(
-                        state = dragSelectState,
+                if (panelInteractive) {
+                    Modifier.dropdownPanelDragTransform(
                         fraction = { fractionProgress() },
-                        hapticFeedback = LocalHapticFeedback.current,
+                        pressProgress = { dragHighlight.pressProgress },
+                        dragOffset = { dragHighlight.offset },
                     )
                 } else {
                     Modifier
                 }
-            )
-            .then(dragHighlight.gestureModifier)
-            .onGloballyPositioned { coordinates ->
-                val bounds = coordinates.boundsInRoot()
-                dragSelectState?.panelTopInRoot = bounds.top
-                dragSelectState?.panelLeftInRoot = bounds.left
-            }
-            .dropdownPanelDragTransform(
-                fraction = { fractionProgress() },
-                pressProgress = { dragHighlight.pressProgress },
-                dragOffset = { dragHighlight.offset },
             ),
     ) { constraints ->
         val roomPx = overshootRoomPx.roundToInt()
@@ -547,13 +635,49 @@ private fun DropdownPopupPanel(
             heightCap,
         )
 
+        // 一级内容层：手势、锚点、按压高光都挂在包装 Box 上，二级展开时整段摘掉。
         val contentPlaceable = subcompose(PopupSlot.Content) {
-            if (dragSelectState != null) {
-                CompositionLocalProvider(LocalDropdownPanelDragSelect provides dragSelectState) {
-                    DropdownPopupMenuLayer(style = style, content = content)
+            Box(
+                modifier = Modifier
+                    // panelTopInRoot 与行 boundsInRoot 在同一层取，差值才是行在面板内的位置。
+                    .onGloballyPositioned { coordinates ->
+                        val bounds = coordinates.boundsInRoot()
+                        dragSelectState?.panelTopInRoot = bounds.top
+                        dragSelectState?.panelLeftInRoot = bounds.left
+                        dragSelectState?.panelCoordinates = coordinates
+                    }
+                    .then(
+                        if (submenuMounted) Modifier.layerBackdrop(firstLevelBackdrop) else Modifier,
+                    )
+                    .then(
+                        if (activeDragState != null) {
+                            Modifier.dropdownPanelDragSelect(
+                                state = activeDragState,
+                                fraction = { fractionProgress() },
+                                hapticFeedback = LocalHapticFeedback.current,
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .then(if (panelInteractive) dragHighlight.gestureModifier else Modifier)
+            ) {
+                if (dragSelectState != null) {
+                    CompositionLocalProvider(
+                        LocalDropdownPanelDragSelect provides dragSelectState,
+                        LocalDropdownSubmenu provides submenuState,
+                        LocalDropdownSubmenuMounted provides (submenuMounted && submenuState != null),
+                    ) {
+                        DropdownPopupMenuLayer(style = style, content = content)
+                    }
+                } else {
+                    CompositionLocalProvider(
+                        LocalDropdownSubmenu provides submenuState,
+                        LocalDropdownSubmenuMounted provides (submenuMounted && submenuState != null),
+                    ) {
+                        DropdownPopupMenuLayer(style = style, content = content)
+                    }
                 }
-            } else {
-                DropdownPopupMenuLayer(style = style, content = content)
             }
         }.first().measure(
             constraints.copy(
@@ -583,14 +707,93 @@ private fun DropdownPopupPanel(
             Constraints.fixed(canvasWidth.roundToInt(), canvasHeight.roundToInt()),
         )
 
+        // 拦截层：盖住一级，点空白处先收二级。层级顺序为「一级 → 拦截层 → 二级」，互为兄弟。
+        val submenu = submenuState
+        val scrimPlaceable = if (submenuMounted && submenu != null) {
+            subcompose(PopupSlot.Scrim) {
+                Box(
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { submenu.collapse() },
+                )
+            }.first().measure(
+                Constraints.fixed(canvasWidth.roundToInt(), canvasHeight.roundToInt()),
+            )
+        } else {
+            null
+        }
+        val submenuInsetPx = with(localDensity) { SubmenuContentVerticalPadding.toPx() }
+        // 布局只能整像素落位；把锚点亚像素余量补到面板的 graphicsLayer 上。
+        val submenuOffsetExactPx = (submenu?.anchorTopPx ?: 0f) - submenuInsetPx
+        val submenuOffsetPx = submenuOffsetExactPx.roundToInt()
+        val submenuOffsetRemainderPx = submenuOffsetExactPx - submenuOffsetPx
+        val submenuPlaceable = if (submenuMounted && submenu != null) {
+            // 整块菜单退场/预测返回时，二级快速淡出，避免它跟着一级慢慢缩。
+            // fraction 从 1 降到 0.75 的过程内淡完，即退场前 25% 就消失。
+            val submenuQuickFade: () -> Float = {
+                ((fractionProgress() - 0.75f) / 0.25f).coerceIn(0f, 1f)
+            }
+            subcompose(PopupSlot.Submenu) {
+                DropdownSubmenuPanel(
+                    progress = submenuProgress,
+                    // 高度走原始 progress；仅材质/阴影早出晚消。
+                    materialAlpha = {
+                        dropdownSubmenuMaterialAlpha(
+                            submenuProgress(),
+                            submenu?.expandedKey != null,
+                        ) * submenuQuickFade()
+                    },
+                    contentAlpha = submenuQuickFade,
+                    sharedDragState = dragSelectState?.takeIf {
+                        submenu?.openedByHover == true && it.isDragging
+                    },
+                    // 收起时阴影比材质更早消失；展开时与材质一致。
+                    shadowAlpha = {
+                        val p = submenuProgress()
+                        val expanding = submenu?.expandedKey != null
+                        val base = dropdownSubmenuMaterialAlpha(p, expanding) * submenuQuickFade()
+                        if (expanding) base
+                        else base * ((p - 0.2f) / 0.8f).coerceIn(0f, 1f)
+                    },
+                    menuFraction = fractionProgress,
+                    anchorTopPx = submenu.anchorTopPx,
+                    anchorOffsetRemainderPx = submenuOffsetRemainderPx,
+                    collapsedHeightPx = submenu.anchorHeightPx,
+                    // 二级与一级同宽，箭头与勾选才会落在同一条竖线上。
+                    panelWidth = with(localDensity) { contentPlaceable.width.toDp() },
+                    onHeight = { submenu.panelHeightPx = it },
+                    // 收起动画期间不吃触摸，否则盖在一级上的子项会被误点。
+                    inputEnabled = submenu.expandedKey != null,
+                    // 列表版二级随展开进度下移 8dp。
+                    slideDown = true,
+                    backdrop = submenuBackdrop,
+                    fill = ThemeFill,
+                    tone = BrightLargeTone,
+                    header = submenu.header,
+                    content = submenu.content,
+                )
+            }.first().measure(Constraints())
+        } else {
+            null
+        }
+
         layout(canvasWidth.roundToInt(), canvasHeight.roundToInt()) {
             glassPlaceable.place(0, 0)
             contentPlaceable.place(roomPx, roomPx)
+            scrimPlaceable?.place(0, 0)
+            if (submenu != null && submenuPlaceable != null) {
+                // x 与一级内容左缘重合；y 相对一级内容层顶，画布需补 roomPx。
+                submenuPlaceable.place(
+                    roomPx,
+                    roomPx + submenuOffsetPx,
+                )
+            }
         }
     }
 }
 
-private enum class PopupSlot { Content, Glass }
+private enum class PopupSlot { Content, Glass, Scrim, Submenu }
 
 /** 面板绘制参数。 */
 private class DropdownPanelStyle(
@@ -607,6 +810,9 @@ private class DropdownPanelStyle(
     val fractionProgress: () -> Float,
     val originProgress: () -> Float,
     val isEntering: Boolean,
+    val contentScaleOnEnter: Boolean,
+    val contentFade: Boolean,
+    val submenuProgress: () -> Float,
     private val anchors: DropdownPopupAnchors,
 ) {
     private val anchorRight: () -> Boolean = { anchors.rightAligned }
@@ -625,20 +831,31 @@ private class DropdownPanelStyle(
     fun contentBlur(fraction: Float): Dp =
         6.dp * (1f - abs(2f * fraction - 1f)).coerceIn(0f, 1f)
 
-    /**
-     * 面板矩形 [left, top, width, height]（px），坐标系原点在玻璃画布左上角。
-     */
+    /** 面板矩形 [left, top, width, height]（px），原点在玻璃画布左上角。 */
     fun rectOf(naturalWidth: Float, naturalHeight: Float): (Float, Float) -> FloatArray = { canvasWidth, canvasHeight ->
         val fraction = fractionProgress()
-        val rawWidth = collapseWidth + (naturalWidth - collapseWidth) * fraction
-        val rawHeight = collapseHeight + (naturalHeight - collapseHeight) * fraction
+        val baseWidth = collapseWidth + (naturalWidth - collapseWidth) * fraction
+        val baseHeight = collapseHeight + (naturalHeight - collapseHeight) * fraction
         val progress = originProgress()
-        val scale = if (naturalWidth > 0f) rawWidth / naturalWidth else 1f
-        val migration = 0.5f * progress * (1f - scale)
+        val entryScale = if (naturalWidth > 0f) baseWidth / naturalWidth else 1f
+        val migration = 0.5f * progress * (1f - entryScale)
         val migrationX = (if (anchorRight()) -1f else 1f) * naturalWidth * migration
         val migrationY = (if (anchorBottom()) -1f else 1f) * naturalHeight * migration
-        val rawLeft = (if (anchorRight()) naturalWidth - rawWidth else 0f) + migrationX
+
+        var rawWidth = baseWidth
+        var rawHeight = baseHeight
+        var rawLeft = (if (anchorRight()) naturalWidth - rawWidth else 0f) + migrationX
         val rawTop = (if (anchorBottom()) naturalHeight - rawHeight else 0f) + migrationY
+
+        // 二级展开时一级退后：在面板矩形层缩到 0.96，只作用一级玻璃/内容，
+        // 不会缩小同容器里的二级。右上角锚点：右对齐时左边补回缩掉的宽度，top 不动。
+        val subShrink = 1f - 0.04f * submenuProgress().coerceIn(0f, 1f)
+        if (subShrink < 0.999f) {
+            val nextWidth = rawWidth * subShrink
+            if (anchorRight()) rawLeft += rawWidth - nextWidth
+            rawWidth = nextWidth
+            rawHeight *= subShrink
+        }
 
         val maxWidth = maxOf(canvasWidth, naturalWidth + 2 * overshootRoomPx)
         val maxHeight = maxOf(canvasHeight, naturalHeight + 2 * overshootRoomPx)
@@ -715,28 +932,56 @@ private fun DropdownPopupMenuLayer(
             .clip(clipShape)
             .graphicsLayer {
                 val fraction = style.fractionProgress()
-                // 本节点实测尺寸就是内容自然尺寸，据此自算画布
+                // 本节点实测尺寸即内容自然尺寸。
                 val rect = style.rectOf(size.width, size.height)(
                     size.width + 2 * style.overshootRoomPx,
                     size.height + 2 * style.overshootRoomPx,
                 )
-                val contentScale = if (size.width > 0f) rect[2] / size.width else 1f
-                scaleX = contentScale
-                scaleY = contentScale
-                alpha = style.contentAlpha(fraction)
-                translationX = rect[0] + rect[2] / 2f - (style.overshootRoomPx + size.width / 2f)
-                translationY = rect[1] + rect[3] / 2f - (style.overshootRoomPx + size.height / 2f)
+                alpha = if (style.contentFade) style.contentAlpha(fraction) else 1f
+                if (style.contentScaleOnEnter) {
+                    // 浮点除法可能得到 0.99999，会导致亚像素偏移、与二级对不齐。
+                    val rawScale = if (size.width > 0f) rect[2] / size.width else 1f
+                    val contentScale = if (abs(rawScale - 1f) < 0.002f) 1f else rawScale
+                    scaleX = contentScale
+                    scaleY = contentScale
+                    if (style.submenuProgress().coerceIn(0f, 1f) > 0.001f) {
+                        // 二级展开时一级以右上角为锚点退到 0.96，与 Morph 的
+                        // TransformOrigin(1f, 0f) 一致；用中心锚点会让首行每帧上漂约 1dp。
+                        transformOrigin = TransformOrigin(1f, 0f)
+                        translationX = rect[0] - style.overshootRoomPx - size.width * (1f - contentScale)
+                        translationY = rect[1] - style.overshootRoomPx
+                    } else {
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        translationX = rect[0] + rect[2] / 2f - (style.overshootRoomPx + size.width / 2f)
+                        translationY = rect[1] + rect[3] / 2f - (style.overshootRoomPx + size.height / 2f)
+                    }
+                } else {
+                    // 不缩放：内容左上角对齐面板矩形，高度由裁剪逐步露出。
+                    scaleX = 1f
+                    scaleY = 1f
+                    translationX = rect[0] - style.overshootRoomPx
+                    translationY = rect[1] - style.overshootRoomPx
+                }
             }
-            .blur(style.contentBlur(style.fractionProgress()))
+            .blur(if (style.contentFade) style.contentBlur(style.fractionProgress()) else 0.dp)
             .then(
                 if (dragSelect?.maskMode == DropdownMaskMode.Sliding) {
-                    Modifier.dropdownPanelSlidingMask(dragSelect)
+                    Modifier.dropdownPanelSlidingMask(dragSelect, layerFilter = 0)
                 } else {
                     Modifier
                 }
             ),
     ) {
         content()
+        // 二级展开时一级压面板色。
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawBehind {
+                    val p = style.submenuProgress()
+                    if (p > 0.001f) drawRect(style.backgroundColor.copy(alpha = 0.32f * p))
+                },
+        )
     }
 }
 
@@ -771,7 +1016,7 @@ private fun DropdownGlassCanvas(
             rect = rect,
         )
 
-        // 按压高光夹在材质层与内容层之间
+        // 按压高光夹在材质层与内容层之间。
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -828,7 +1073,7 @@ private fun BoxScope.DropdownMaterialLayer(
                 .fillMaxSize()
                 .graphicsLayer { alpha = style.containerAlpha(style.fractionProgress()) }
                 .clip(panelShape)
-                // 玻璃层之下始终铺一层底色：弹层运行在独立窗口时采样可能不可用
+                // 玻璃层下始终铺一层底色：采样不可用时有兜底。
                 .drawBehind {
                     drawRect(style.backgroundColor.copy(alpha = style.surfaceAlpha))
                 }

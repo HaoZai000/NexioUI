@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
  *
  * @param animationScope 驱动高光与回弹动画的作用域。
  * @param position 将手指位置映射到绘制坐标系。
+ * @param positionOverride 非空时完全接管光斑位置（共享手势 / 跨层绘制用）。
  * @param radiusScale 光斑半径倍率（绘制期读取）。
  * @param radiusBaseDp 光斑最终半径；null 时取 Slider 的固定 500px。
  * @param pressProgressOverride 由外部状态驱动按压进度；非 null 时忽略自身手势。
@@ -35,6 +36,7 @@ import kotlinx.coroutines.launch
 class InteractiveHighlight(
     val animationScope: CoroutineScope,
     val position: (size: Size, offset: Offset) -> Offset = { _, offset -> offset },
+    val positionOverride: (() -> Offset)? = null,
     val radiusScale: () -> Float = { 1f },
     val radiusBaseDp: Dp? = null,
     val pressProgressOverride: (() -> Float)? = null,
@@ -128,7 +130,7 @@ class InteractiveHighlight(
         val radius = start + (end - start) * progress +
             if (releasing) 2f * end * (1f - progress) else 0f
         // 手势层与绘制层的原点可能不同（玻璃阴影 / padding），夹回自身范围内
-        val raw = position(size, positionAnimation.value)
+        val raw = positionOverride?.invoke() ?: position(size, positionAnimation.value)
         val light = Offset(raw.x.coerceIn(0f, size.width), raw.y.coerceIn(0f, size.height))
         val shader = shader ?: return
         val intensity = (if (isDark()) INTENSITY_DARK else INTENSITY_LIGHT) * progress

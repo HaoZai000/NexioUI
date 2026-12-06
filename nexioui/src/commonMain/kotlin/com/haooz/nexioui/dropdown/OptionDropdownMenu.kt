@@ -33,11 +33,11 @@ import com.haooz.nexioui.basiccomponent.BasicComponentDefaults
 import com.haooz.nexioui.theme.NexioTheme
 
 private fun resolveSelectedText(entries: List<DropdownEntry>): String? {
-    for (entry in entries) {
-        for (item in entry.items) {
-            if (item.selected) return item.text
+    for ((items) in entries) {
+        for ((text, _, selected, _, _, _, children) in items) {
+            if (selected) return text
             // 选中项可能在子菜单里，触发区要显示真正的选中项。
-            item.children?.let { children ->
+            children?.let { children ->
                 children.firstOrNull { it.selected }?.let { return it.text }
             }
         }

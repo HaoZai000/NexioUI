@@ -43,6 +43,7 @@ import com.haooz.nexioui.theme.NexioTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.min
+import kotlin.time.Duration.Companion.milliseconds
 
 /** 弹窗内容最大宽度。 */
 private val PopupMaxWidth = 288.dp
@@ -179,8 +180,8 @@ internal fun DropdownDivider() {
     )
 }
 
-/** 二级面板是否在场：由弹层在组合期统一提供，保证一级行隐藏与面板卸载同帧。 */
-internal val LocalDropdownSubmenuMounted = compositionLocalOf { false }
+/** 二级展开进度：由弹层提供，一级被点行按它隐藏 */
+internal val LocalDropdownSubmenuProgress = compositionLocalOf<() -> Float> { { 0f } }
 
 /**
  * 一级菜单内容，按 [DropdownEntry] 分组。
@@ -198,9 +199,15 @@ internal fun DropdownEntriesPopupContent(
     val firstRowInsetPx = with(density) { DropdownRowOuterInset.toPx() }
     val submenu = LocalDropdownSubmenu.current
     val dragSelect = LocalDropdownPanelDragSelect.current
-    // 与二级面板同一组合来源：面板卸载与一级行恢复必须在同一次组合生效，
-    // 避免跨组合根（弹层宿主）传播造成一帧错位。
-    val submenuMounted = LocalDropdownSubmenuMounted.current
+    // 与二级面板同一组合来源：面板内容的显隐与一级行隐藏共用这一进度，避免错帧。
+    val submenuProgress = LocalDropdownSubmenuProgress.current
+    // 拖拽结束后二级转为普通展开态，之后点表头/点空白按常规关闭。
+    LaunchedEffect(dragSelect?.isDragging) {
+        val state = dragSelect ?: return@LaunchedEffect
+        if (!state.isDragging && submenu?.openedByHover == true) {
+            submenu.openedByHover = false
+        }
+    }
     // 静止悬停 0.5s：一级父项触发展开，二级表头触发收起。
     LaunchedEffect(dragSelect) {
         val state = dragSelect ?: return@LaunchedEffect
@@ -213,14 +220,15 @@ internal fun DropdownEntriesPopupContent(
                 }
                 val hover = selected?.hoverAction
                 if (!dragging || hover == null) return@collectLatest
-                delay(500)
+                delay(500.milliseconds)
                 if (state.selected !== selected || !state.isDragging || state.hoverSuppressed) {
                     return@collectLatest
                 }
-                // 表头收起后抑制原地再次展开；一级父项展开后由二级 retarget 接管。
+                // 表头收起后抑制原地再次展开；一级父项展开不抑制，仍在原地也允许再次停留。
                 if (selected.layer > 0) state.suppressHover()
                 hover.invoke()
-                // 等共享条目完成注册/注销后再重新命中，避免落到已失效的 entry。
+                // 等条目完成注册/注销（含层级启停）后再重新命中，避免落到已失效的 entry。
+                withFrameNanos { }
                 withFrameNanos { }
                 state.retarget()
             }
@@ -239,18 +247,16 @@ internal fun DropdownEntriesPopupContent(
                 Box(
                     modifier = Modifier
                         .onGloballyPositioned { coordinates ->
-                            // root 差值是缩放后的值：按压时整块面板带一点放大，
-                            // 直接相减会把锚点放大千分之几，交接时差约 1dp。
-                            // 用相对坐标取未受祖先缩放影响的行位置。
                             rowTopInPanel = dragSelect?.panelCoordinates
                                 ?.localPositionOf(coordinates, Offset.Zero)?.y
                                 ?: (coordinates.boundsInRoot().top - (dragSelect?.panelTopInRoot ?: 0f))
                             rowHeightPx = coordinates.size.height.toFloat()
                         }
                         .graphicsLayer {
-                            // 只隐掉被点击展开的那一行；其余行保持原样，不随二级面板覆盖而消失。
                             val sub = submenu
-                            if (sub != null && submenuMounted && sub.sourceKey === option) alpha = 0f
+                            if (sub != null && sub.sourceKey === option && submenuProgress() > 0.001f) {
+                                alpha = 0f
+                            }
                         },
                 ) {
                     val expandSubmenu: (Boolean) -> Unit = { byHover ->
@@ -258,10 +264,7 @@ internal fun DropdownEntriesPopupContent(
                             (!byHover || submenu.expandedKey !== option)
                         ) {
                             val anchor = rowTopInPanel.coerceAtLeast(0f)
-                            // 与 Morph 的差异：这里 8dp 上留白在 DropdownImpl 行内部，
-                            // 行 Box 顶部为 0。首行需把该留白补到锚点顶部（只补位置）。
                             val anchorTop = anchor + if (isFirstRow) firstRowInsetPx else 0f
-                            // 行 Box 高度包含这 8dp，只有高度维度要扣掉，才能对齐折叠高度。
                             val anchorHeight = (rowHeightPx - if (isFirstRow) firstRowInsetPx else 0f)
                                 .coerceAtLeast(1f)
                             submenu.expand(
@@ -290,8 +293,13 @@ internal fun DropdownEntriesPopupContent(
                                             }
                                         },
                                         onHoverSettled = {
-                                            if (submenu.visitedChildren) submenu.collapse()
-                                            else submenu.headerArmed = true
+                                            if (submenu.visitedChildren || !submenu.openedByHover) {
+                                                // 悬停收起后本次手势内不再让父项点击重新展开。
+                                                dragSelect?.suppressParentClick = true
+                                                submenu.collapse()
+                                            } else {
+                                                submenu.headerArmed = true
+                                            }
                                         },
                                     )
                                 },
@@ -327,8 +335,11 @@ internal fun DropdownEntriesPopupContent(
                         isFirst = isFirstRow,
                         isLast = isLastEntry && itemIdx == lastItemIdx,
                         onSelectedIndexChange = {
-                            if (option.hasChildren && submenu != null) expandSubmenu(false)
-                            else onItemActivated(option)
+                            if (option.hasChildren && submenu != null) {
+                                if (dragSelect?.suppressParentClick != true) expandSubmenu(false)
+                            } else {
+                                onItemActivated(option)
+                            }
                         },
                         onHoverSettled = if (option.hasChildren && submenu != null) {
                             { expandSubmenu(true) }

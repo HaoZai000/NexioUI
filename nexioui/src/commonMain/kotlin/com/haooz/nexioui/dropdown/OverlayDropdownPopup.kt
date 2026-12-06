@@ -137,7 +137,8 @@ fun OverlayDropdownPopup(
                 targetValue = 0f,
                 animationSpec = spring(dampingRatio = 0.9f, stiffness = 620f, visibilityThreshold = 0.0001f),
             )
-            // 与面板移除同一次快照提交，一级行在面板消失的同一帧恢复。
+            // 手势在祖先节点上，二级可以直接卸载：收起动画结束同一帧换回一级被点行，
+            // 既不残留面板，也不会出现空白帧。
             submenuMounted = false
             submenuState.isMounted = false
             submenuState.panelHeightPx = 0f
@@ -166,8 +167,6 @@ fun OverlayDropdownPopup(
         collapseContent = collapseContent,
         dragSelectState = dragSelectState,
         renderInRootScaffold = renderInRootScaffold,
-        // 二级展开时一级不再接收新手势；但正在进行的拖拽要保活，便于跨到二级继续滑选。
-        dragSelectEnabled = { !submenuOpen || dragSelectState?.isDragging == true },
         submenuProgress = { submenuProgress.value },
         submenuState = submenuState,
         submenuMounted = submenuMounted,

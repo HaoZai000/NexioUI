@@ -1,10 +1,11 @@
 package com.haooz.nexioui.dropdown
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,16 +19,21 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
@@ -39,10 +45,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -113,13 +119,13 @@ private const val ShadowAlphaGain = 3.2f
  *
  * 从被展开行原位生长：宽度固定，高度从该行高度连续长到内容自然高度。
  * 不做缩放，内容始终按自然尺寸排版，由面板圆角裁剪。
- * 交互独立于一级：自带跟手滑选、按压高光与拉伸形变。
+ * 不持有自己的手势：一级与二级共用祖先节点上的唯一手势与唯一按压高光。
  *
  * @param menuFraction 外层容器展开进度，整块收起时二级随之缩回。
  * @param anchorTopPx 面板顶部在外层容器中的位置，用于换算缩放锚点。
  * @param anchorOffsetRemainderPx 锚点的亚像素余量，补回后首行才能像素对齐。
- * @param inputEnabled 是否接收触摸。收起动画期间必须为 false，
- *   否则仍盖在一级上的子项会被误点，直接收起整块菜单。
+ * @param dragState 菜单共享滑选状态；非空时条目并入同一命中体系并绘制共享高光。
+ * @param entriesEnabled 本层条目是否参与命中。
  * @param slideDown 是否随展开进度下移 8dp：0→8dp 展开，收起反向归位。
  */
 @Composable
@@ -129,8 +135,7 @@ internal fun DropdownSubmenuPanel(
     contentAlpha: () -> Float,
     /** 阴影强度；默认与材质同步，调用方可传更快的退场曲线。 */
     shadowAlpha: () -> Float = materialAlpha,
-    /** 父级正在滑选时传入一级 state：二级条目并入同一命中体系。 */
-    sharedDragState: DropdownPanelDragSelectState? = null,
+    dragState: DropdownPanelDragSelectState? = null,
     menuFraction: () -> Float = { 1f },
     anchorTopPx: Float = 0f,
     anchorOffsetRemainderPx: Float = 0f,
@@ -143,12 +148,12 @@ internal fun DropdownSubmenuPanel(
     backdrop: GlassBackdrop?,
     fill: GlassFill = ThemeFill,
     tone: GlassTone = BrightLargeTone,
-    inputEnabled: Boolean = true,
+    entriesEnabled: Boolean = true,
     slideDown: Boolean = false,
     header: (@Composable () -> Unit)?,
     content: (@Composable () -> Unit)?,
     baseStyle: SoftGlassStyle = NexioGlassStyle,
-    modifier: Modifier = Modifier,
+    @Suppress("ModifierParameter") modifier: Modifier = Modifier,
 ) {
     val isLightTheme = !NexioTheme.isDark
     val containerColor = if (NexioTheme.isDynamicColor) {
@@ -197,24 +202,39 @@ internal fun DropdownSubmenuPanel(
         }
     }
 
-    // 二级自带一套交互：跟手滑选 + 按压高光 + 拉伸形变。
+    // 二级不持有手势：命中、高光与形变全部读共享状态，由祖先节点的唯一手势驱动。
     val interactionScope = rememberCoroutineScope()
-    val dragSelectState = remember {
-        DropdownPanelDragSelectState(maskMode = DropdownMaskMode.Sliding)
-    }
-    // 父级滑选中时共享一级 state，命中与手势都由父级统一处理。
-    val activeDragState = sharedDragState ?: dragSelectState
-    if (sharedDragState != null && inputEnabled) {
-        // 子项注册完成后立刻按当前指针位置重新命中（通常落到表头）。
-        SideEffect { sharedDragState.retarget() }
-    }
-    val highlight = remember(interactionScope) {
+    // 高光绘制节点坐标：指针从祖先坐标换算到本层局部坐标。
+    var highlightCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val highlight = remember(interactionScope, dragState) {
         InteractiveHighlight(
             animationScope = interactionScope,
+            // 指针在本层时才画：层级在绘制期读取，指针移动不触发重组。
+            pressProgressOverride = {
+                if (dragState != null && dragState.pressLayer == 1) dragState.press else 0f
+            },
+            positionOverride = {
+                val coordinates = highlightCoordinates
+                if (dragState != null && coordinates != null) dragState.pointerIn(coordinates) else Offset.Zero
+            },
             isDark = { GlassEnvironment.isDark },
         )
     }
-    val hapticFeedback = LocalHapticFeedback.current
+    // 二级展开即接管按压/命中；收起一开始就交还一级，指针不用动。
+    SideEffect { dragState?.setSubmenuActive(entriesEnabled) }
+    // 卸载时清掉占位与接管标记，避免下次展开读到上一轮的残留。
+    DisposableEffect(dragState) {
+        onDispose {
+            dragState?.submenuBoundsInRoot = null
+            dragState?.setSubmenuActive(false)
+        }
+    }
+    // 交还/接管时形变平滑过渡，避免两级拉伸硬跳。
+    val activeGate = animateFloatAsState(
+        targetValue = if (dragState?.submenuActive == true) 1f else 0f,
+        animationSpec = tween(140),
+        label = "submenuActiveGate",
+    )
 
     val localDensity = LocalDensity.current
     // 展开时整体再下移 8dp：随 progress 从 0 到 8dp，收起反向归位。
@@ -229,6 +249,7 @@ internal fun DropdownSubmenuPanel(
     Layout(
         modifier = modifier
             .requiredWidth(panelWidth)
+            .pointerInput(Unit) { }
             // 整块菜单收起时随之缩放，锚在外层菜单右上角（本节点局部坐标 (width, -(anchorTop - inset))）。
             .graphicsLayer {
                 // 补回亚像素余量，使二级首行与一级行严格重合；展开时叠加 8dp 下移。
@@ -250,8 +271,11 @@ internal fun DropdownSubmenuPanel(
             // 形变必须在 clip 之外，否则拉伸会被裁掉。
             .dropdownPanelDragTransform(
                 fraction = progress,
-                pressProgress = { highlight.pressProgress },
-                dragOffset = { highlight.offset },
+                pressProgress = { (dragState?.press ?: 0f) * activeGate.value },
+                dragOffset = { (dragState?.submenuOffset ?: Offset.Zero) * activeGate.value },
+                // 二级高度随收起变小，按压用的「增高 2dp」会变成越来越大的整体缩放；
+                // 这里只保留跟手拉伸，交接时尺寸不变。
+                pressScaleDp = 0f,
             )
             // 阴影画在 clip 之外，强度跟材质同一条时间线。
             .drawBehind {
@@ -290,27 +314,8 @@ internal fun DropdownSubmenuPanel(
                 }
             }
             .clip(panelShape)
-            // 二级自己的滑选手势；父级滑选中时由一级手势统一处理，收起期间只吞点击。
-            .then(
-                when {
-                    sharedDragState != null && inputEnabled -> Modifier
-                    sharedDragState != null -> Modifier.pointerInput(Unit) { detectTapGestures { } }
-                    inputEnabled -> Modifier
-                        .dropdownPanelDragSelect(
-                            state = dragSelectState,
-                            fraction = progress,
-                            hapticFeedback = hapticFeedback,
-                        )
-                        .then(highlight.gestureModifier)
-                    else -> Modifier.pointerInput(Unit) { detectTapGestures { } }
-                },
-            )
             .onGloballyPositioned { coordinates ->
-                if (sharedDragState == null) {
-                    val bounds = coordinates.boundsInRoot()
-                    dragSelectState.panelTopInRoot = bounds.top
-                    dragSelectState.panelLeftInRoot = bounds.left
-                }
+                dragState?.submenuBoundsInRoot = coordinates.boundsInRoot()
             },
         content = {
             // [0] 材质层：首尾帧淡入淡出，避免玻璃硬闪。
@@ -331,8 +336,12 @@ internal fun DropdownSubmenuPanel(
                         }
                     ),
             )
-            // [1] 按压高光，夹在材质与内容之间。
-            Box(modifier = Modifier.then(highlight.modifier))
+            // [1] 按压高光，夹在材质与内容之间；指针在本层时绘制，离开即交还一级。
+            Box(
+                modifier = Modifier
+                    .onGloballyPositioned { highlightCoordinates = it }
+                    .then(highlight.modifier),
+            )
             // [2] 内容层。
             Column(
                 modifier = Modifier
@@ -340,15 +349,22 @@ internal fun DropdownSubmenuPanel(
                     // 正常收发时内容不随材质淡出，仅整块菜单关闭时用 contentAlpha 快速淡出。
                     .graphicsLayer { alpha = contentAlpha() }
                     // 滑选遮罩与条目同容器，父层形变一起带。
-                    .dropdownPanelSlidingMask(activeDragState, layerFilter = 1)
+                    .then(
+                        if (dragState != null) {
+                            Modifier.dropdownPanelSlidingMask(dragState, layerFilter = 1)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .padding(
                         top = contentTopPadding,
                         bottom = contentBottomPadding,
                     ),
             ) {
                 CompositionLocalProvider(
-                    LocalDropdownPanelDragSelect provides activeDragState,
+                    LocalDropdownPanelDragSelect provides dragState,
                     LocalDropdownDragLayer provides 1,
+                    LocalDropdownEntriesEnabled provides entriesEnabled,
                 ) {
                     header?.invoke()
                     HorizontalDivider(
@@ -360,15 +376,13 @@ internal fun DropdownSubmenuPanel(
                 }
             }
         },
-    ) { measurables, constraints ->
+    ) { measurables, _ ->
         val width = panelWidth.roundToPx()
         // 内容用无界高度量，拿到真实总高。
         val contentPlaceable = measurables[2].measure(
             Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = Constraints.Infinity),
         )
         val naturalHeight = contentPlaceable.height
-        // 展开用欠阻尼 spring（0.82），progress 会越过 1 再回弹。
-        // 只钳下限，保留 >1 的回弹，否则展开会「到位即停」。
         val p = progress().coerceAtLeast(0f)
         val currentHeight = (startHeightPx + (naturalHeight - startHeightPx) * p)
             .roundToInt()
@@ -515,7 +529,7 @@ internal fun DropdownSubmenuRow(
     colors: DropdownColors? = null,
     onClick: () -> Unit,
     onHoverSettled: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
+    @Suppress("ModifierParameter") modifier: Modifier = Modifier,
 ) {
     val dragSelect = LocalDropdownPanelDragSelect.current
     Box(

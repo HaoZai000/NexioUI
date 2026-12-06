@@ -343,10 +343,6 @@ object DropdownDefaults {
     val ChevronSize: DpSize = DpSize(width = 10.dp, height = 16.dp)
     val IconMinSize: Dp = 26.dp
     val MaxItemTextWidth: Dp = 216.dp
-    val InsideHorizontalPadding: Dp = 20.dp
-    val DialogHorizontalPadding: Dp = 28.dp
-    val FirstLastVerticalPadding: Dp = 20.dp
-    val MiddleVerticalPadding: Dp = 12.dp
     val IconEndPadding: Dp = 12.dp
     val CheckIconStartPadding: Dp = 12.dp
 
@@ -369,24 +365,6 @@ object DropdownDefaults {
         selectedIndicatorColor = selectedIndicatorColor,
     )
 
-    @Composable
-    fun dialogDropdownColors(
-        contentColor: Color = NexioTheme.colorScheme.onSurfaceContainer,
-        summaryColor: Color = NexioTheme.colorScheme.onSurfaceVariantSummary,
-        containerColor: Color = Color.Transparent,
-        selectedContentColor: Color = NexioTheme.colorScheme.primary,
-        selectedSummaryColor: Color = NexioTheme.colorScheme.primary,
-        selectedContainerColor: Color = NexioTheme.colorScheme.secondaryVariant,
-        selectedIndicatorColor: Color = NexioTheme.colorScheme.primary,
-    ): DropdownColors = rememberDropdownColorsImpl(
-        contentColor = contentColor,
-        summaryColor = summaryColor,
-        containerColor = containerColor,
-        selectedContentColor = selectedContentColor,
-        selectedSummaryColor = selectedSummaryColor,
-        selectedContainerColor = selectedContainerColor,
-        selectedIndicatorColor = selectedIndicatorColor,
-    )
 }
 
 @Composable

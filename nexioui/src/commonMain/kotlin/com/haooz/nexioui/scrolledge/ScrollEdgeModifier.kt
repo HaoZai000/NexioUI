@@ -220,7 +220,9 @@ private class ScrollEdgeElement(
     }
 
     override fun hashCode(): Int {
-        var result = System.identityHashCode(key)
+        // 不能用 System.identityHashCode：commonMain 里没有 java.lang.System（iOS 编译直接失败）。
+        // equals 用 `===` 比 key，同一对象必然同 hashCode，所以 key.hashCode() 满足契约。
+        var result = key.hashCode()
         result = 31 * result + read.hashCode()
         result = 31 * result + (edge?.hashCode() ?: 0)
         result = 31 * result + ambient.hashCode()

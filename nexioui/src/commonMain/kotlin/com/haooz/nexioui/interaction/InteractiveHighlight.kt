@@ -117,28 +117,30 @@ class InteractiveHighlight(
      * 在绘制阶段画当前光效。Slider 这类需要把光效扣在自身内容之上的组件可直接调用，
      * 其余组件用 [modifier] 即可。
      */
-    fun drawHighlight(scope: DrawScope) = with(scope) {
-        val progress = pressProgressOverride?.invoke() ?: pressProgressAnimation.value
-        if (progress <= 0f) {
-            releasing = false
-            return
-        }
+    fun drawHighlight(scope: DrawScope) {
+        with(scope) {
+            val progress = pressProgressOverride?.invoke() ?: pressProgressAnimation.value
+            if (progress <= 0f) {
+                releasing = false
+                return
+            }
 
-        // 显式给了基准的控件沿用原口径：基准 × 1.5；没给的走 Slider 的固定 500px
-        val end = ((radiusBaseDp?.toPx()?.times(1.5f)) ?: DEFAULT_END_RADIUS_PX) * radiusScale()
-        val start = end * START_RADIUS_RATIO
-        val radius = start + (end - start) * progress +
-            if (releasing) 2f * end * (1f - progress) else 0f
-        // 手势层与绘制层的原点可能不同（玻璃阴影 / padding），夹回自身范围内
-        val raw = positionOverride?.invoke() ?: position(size, positionAnimation.value)
-        val light = Offset(raw.x.coerceIn(0f, size.width), raw.y.coerceIn(0f, size.height))
-        val shader = shader ?: return
-        val intensity = (if (isDark()) INTENSITY_DARK else INTENSITY_LIGHT) * progress
-        shader.setFloatUniform("u_lightPosAndHeight", light.x, light.y, radius, intensity)
-        shader.setFloatUniform("u_lightColorAndAmbient", 1f, 1f, 1f, AMBIENT)
-        shader.setFloatUniform("u_lightingParams", DIFFUSE, radius * LIGHT_HEIGHT_RATIO, NOISE, DITHER)
-        // 与 COUISpotLightEffectDrawable 一致：整层铺 shader，混合交给 Overlay
-        drawRect(ShaderBrush(shader.asComposeShader()), blendMode = BlendMode.Overlay)
+            // 显式给了基准的控件沿用原口径：基准 × 1.5；没给的走 Slider 的固定 500px
+            val end = ((radiusBaseDp?.toPx()?.times(1.5f)) ?: DEFAULT_END_RADIUS_PX) * radiusScale()
+            val start = end * START_RADIUS_RATIO
+            val radius = start + (end - start) * progress +
+                if (releasing) 2f * end * (1f - progress) else 0f
+            // 手势层与绘制层的原点可能不同（玻璃阴影 / padding），夹回自身范围内
+            val raw = positionOverride?.invoke() ?: position(size, positionAnimation.value)
+            val light = Offset(raw.x.coerceIn(0f, size.width), raw.y.coerceIn(0f, size.height))
+            val shader = shader ?: return
+            val intensity = (if (isDark()) INTENSITY_DARK else INTENSITY_LIGHT) * progress
+            shader.setFloatUniform("u_lightPosAndHeight", light.x, light.y, radius, intensity)
+            shader.setFloatUniform("u_lightColorAndAmbient", 1f, 1f, 1f, AMBIENT)
+            shader.setFloatUniform("u_lightingParams", DIFFUSE, radius * LIGHT_HEIGHT_RATIO, NOISE, DITHER)
+            // 与 COUISpotLightEffectDrawable 一致：整层铺 shader，混合交给 Overlay
+            drawRect(ShaderBrush(shader.asComposeShader()), blendMode = BlendMode.Overlay)
+        }
     }
 
     private val shader: GlassRuntimeShader? =

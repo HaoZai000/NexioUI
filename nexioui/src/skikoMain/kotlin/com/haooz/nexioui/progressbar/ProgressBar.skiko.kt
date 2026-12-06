@@ -2,7 +2,7 @@ package com.haooz.nexioui.progressbar
 
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.skiaCanvas
 import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.ClipMode
 import org.jetbrains.skia.Paint
@@ -61,7 +61,7 @@ private class ConicProgressLightSkia : ConicProgressLight {
         builder.uniform("u_coneParams", coneK, coneK, 2f, 1f)
         builder.uniform("u_miscParams", 1f, 0f, 0f, 0f)
 
-        val skCanvas = canvas.nativeCanvas
+        val skCanvas = canvas.skiaCanvas
         val saved = skCanvas.save()
         val trackTop = (lightHeight - rowHeight) / 2f
         val trackLeft = ConicLightHorizontalPadding

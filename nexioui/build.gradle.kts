@@ -16,6 +16,10 @@ plugins {
 val buildIos = providers.gradleProperty("nexioui.ios").getOrElse("true").toBoolean()
 
 kotlin {
+    compilerOptions {
+        // 库里有 expect/actual class（如 GlassShaderProgram 包装），Kotlin 仍标 Beta。
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+    }
     android {
         namespace = "com.haooz.nexioui"
         compileSdk = 37
@@ -29,7 +33,7 @@ kotlin {
 
     sourceSets {
         // 桌面 / iOS 共用 Skiko 后端；Android 使用原生 Canvas。
-        val skikoMain by creating {
+        val skikoMain = create("skikoMain") {
             dependsOn(commonMain.get())
         }
         getByName("jvmMain").dependsOn(skikoMain)

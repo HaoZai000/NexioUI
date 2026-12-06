@@ -78,7 +78,8 @@ actual fun NativeTextField(
             delay(150)
             editTextHolder.value?.let { editText ->
                 val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                imm.showSoftInput(editText, InputMethodManager.SHOW_IMPLICIT)
+                // SHOW_IMPLICIT 在 API 36 弃用：0 即「无附加标志」，行为与原来一致
+                imm.showSoftInput(editText, 0)
             }
         } else if (lastRequestFocus.value) {
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager

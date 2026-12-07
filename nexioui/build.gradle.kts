@@ -2,7 +2,7 @@
 // 所有实现位于 commonMain，Android / JVM / iOS / 鸿蒙共用同一份源码。
 
 group = "com.haooz.nexioui"
-version = "0.1.4"
+version = "0.1.5"
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)

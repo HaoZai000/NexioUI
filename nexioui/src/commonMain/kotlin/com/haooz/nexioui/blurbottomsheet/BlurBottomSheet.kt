@@ -387,7 +387,8 @@ private fun BlurBottomSheetContent(
                 LaunchedEffect(show, materialNone) {
                     if (show && !materialNone) {
                         delay(80.milliseconds)
-                        sheetBackdropMounted = true
+                        // show 变化时本次 effect 会被取消：没等到就关掉时不要再挂采样层。
+                        if (show) sheetBackdropMounted = true
                     }
                 }
 

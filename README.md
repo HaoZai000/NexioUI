@@ -2,7 +2,7 @@
 
 可复用的 Compose Multiplatform 控件库，面向 HyperOS / COUI 风格的手机与平板界面。
 
-> 状态：`0.1.4`，API 仍在收敛，升级前请留意 [CHANGELOG](CHANGELOG.md)。
+> 状态：`0.1.5`，API 仍在收敛，升级前请留意 [CHANGELOG](CHANGELOG.md)。
 
 ## 特点
 
@@ -20,7 +20,7 @@
 | Desktop | `jvm` | 构建用 JDK 17 |
 | iOS | `iosArm64` / `iosSimulatorArm64` | iOS 15（Kotlin/Native 默认最低版本，本库未覆盖） |
 
-依赖（按仓库当前源码）：Compose Multiplatform `1.12.2`、Kotlin `2.4.10`、SoftGlass `0.1.5`、AGP `9.4.0`。`0.1.4` 起制品即按 CMP `1.12.2` 构建。
+依赖（按仓库当前源码）：Compose Multiplatform `1.12.2`、Kotlin `2.4.10`、SoftGlass `0.1.6`、AGP `9.4.0`。`0.1.4` 起制品即按 CMP `1.12.2` 构建。
 
 下游 Android 工程的 `compileSdk` 必须 **≥ 37**：发布出来的 `nexioui-android` AAR 里 `minCompileSdk=37`（SoftGlass 同样如此），低于这个值会在依赖校验阶段直接报错，和在不在本仓库里无关。CMP 1.12 自身另要求 AGP ≥ 8.6。
 
@@ -44,7 +44,7 @@ dependencyResolutionManagement {
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("com.github.HaoZai000.NexioUI:nexioui:0.1.4")
+    implementation("com.github.HaoZai000.NexioUI:nexioui:0.1.5")
 }
 ```
 
@@ -191,7 +191,7 @@ NexioMaterial.level = NexioMaterialLevel.Liquid
 ./gradlew :nexioui:publishToMavenLocal              # 本地发布，验证产物
 ```
 
-iOS 编译依赖 `settings.gradle.kts` 里的复合构建：同级目录存在 `softglass` 源码时替换坐标，不存在则回落到 JitPack——而 JitPack 没有 iOS klib，所以纯二进制方式编不了 iOS。CI 的做法是把 SoftGlass 仓库 checkout 到同级目录再编译，其中 `ref: 0.1.5` 是硬编码，升 SoftGlass 时要同步改这里和 `gradle/libs.versions.toml`。
+iOS 编译依赖 `settings.gradle.kts` 里的复合构建：同级目录存在 `softglass` 源码时替换坐标，不存在则回落到 JitPack——而 JitPack 没有 iOS klib，所以纯二进制方式编不了 iOS。CI 的做法是把 SoftGlass 仓库 checkout 到同级目录再编译，其中 `ref: 0.1.6` 是硬编码，升 SoftGlass 时要同步改这里和 `gradle/libs.versions.toml`。
 
 发布：仓库打 tag 后由 JitPack 构建（`-Pnexioui.ios=false`，只出 Android / JVM），坐标为 `com.github.HaoZai000.NexioUI:nexioui:<tag>`。
 

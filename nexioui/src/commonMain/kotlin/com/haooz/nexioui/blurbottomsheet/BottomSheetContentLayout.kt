@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -280,8 +279,9 @@ internal fun BlurBottomSheetDragHandle(
     onDragStopped: suspend (Float) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    val pressScale = remember { Animatable(1f) }
-    val pressWidth = remember { Animatable(45f) }
+    val density = LocalDensity.current
+    // 缩放与宽度共用一条按压进度：动画期间每帧只写一次状态，宽度改在测量期读取。
+    val pressProgress = remember { Animatable(0f) }
     var isPressing by remember { mutableStateOf(false) }
     val handleShape = remember { ContinuousRoundedRectangle(2.dp) }
 
@@ -295,18 +295,12 @@ internal fun BlurBottomSheetDragHandle(
                     while (true) {
                         awaitFirstDown(requireUnconsumed = false)
                         isPressing = true
-                        scope.launch {
-                            launch { pressScale.animateTo(1.15f, tween(100)) }
-                            launch { pressWidth.animateTo(55f, tween(100)) }
-                        }
+                        scope.launch { pressProgress.animateTo(1f, tween(100)) }
                         while (awaitPointerEvent().changes.any { it.pressed }) {
                             // 持续跟踪直到把手抬起。
                         }
                         isPressing = false
-                        scope.launch {
-                            launch { pressScale.animateTo(1f, tween(150)) }
-                            launch { pressWidth.animateTo(45f, tween(150)) }
-                        }
+                        scope.launch { pressProgress.animateTo(0f, tween(150)) }
                     }
                 }
             }
@@ -320,9 +314,16 @@ internal fun BlurBottomSheetDragHandle(
     ) {
         Box(
             modifier = Modifier
-                .width(pressWidth.value.dp)
+                .layout { measurable, constraints ->
+                    // 45 → 55dp 在测量期读进度：动画只触发重排，不再逐帧重组把手。
+                    val widthPx = with(density) { (45f + 10f * pressProgress.value).dp.roundToPx() }
+                    val placeable = measurable.measure(
+                        constraints.copy(minWidth = widthPx, maxWidth = widthPx),
+                    )
+                    layout(widthPx, placeable.height) { placeable.place(0, 0) }
+                }
                 .height(4.dp)
-                .graphicsLayer { scaleY = pressScale.value }
+                .graphicsLayer { scaleY = 1f + 0.15f * pressProgress.value }
                 .clip(handleShape)
                 .background(
                     NexioTheme.colorScheme.onSurfaceVariantSummary.copy(

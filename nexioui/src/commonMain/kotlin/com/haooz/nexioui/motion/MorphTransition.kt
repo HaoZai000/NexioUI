@@ -33,6 +33,7 @@ import com.haooz.nexioui.navigationback.rememberNavigationBack
 import com.haooz.nexioui.window.ScreenCornerRadiiPx
 import com.haooz.nexioui.window.toShape
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -87,6 +88,10 @@ const val MORPH_BACKGROUND_SCALE_EXIT_MILLIS = 520
 
 /** 「纵深」转场的背景压暗峰值：黑幕 alpha = 进度 × 它。 */
 const val MORPH_BACKGROUND_DIM = 0.5f
+
+/** 按调用方速率换算时长：speed > 1 更快，非全屏的小面板用得上。 */
+private fun morphMillis(base: Int, speed: Float): Int =
+    (base / speed.coerceAtLeast(0.1f)).roundToInt().coerceAtLeast(1)
 
 /** 卡片 → 全屏形变的一帧状态。 */
 data class MorphAnimState(
@@ -182,6 +187,7 @@ class MorphTransition internal constructor(
  * @param autoStart false 时先停在起点（卡片态）不播展开：调用方借此先把「起点卡图」
  * 上屏，再藏掉源卡、拍整页快照，最后置 true 放行动画，动画首帧就不会有空洞。
  * @param predictiveBackEnabled 预测性返回动画是否启用（绘制期读取）。
+ * @param speed 时长速率倍率：1 为全屏页基准，大于 1 用于小面板等需要更快的场景。
  */
 @Composable
 fun rememberMorphTransition(
@@ -199,10 +205,17 @@ fun rememberMorphTransition(
     embedded: Boolean = false,
     autoStart: Boolean = true,
     predictiveBackEnabled: () -> Boolean = { true },
+    speed: Float = 1f,
 ): MorphTransition {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val hasCardBounds = cardWidth > 0f && cardHeight > 0f && screenWidth > 0f
+    val openMillis = morphMillis(MORPH_OPEN_MILLIS, speed)
+    val openTransMillis = morphMillis(MORPH_OPEN_TRANS_MILLIS, speed)
+    val exitMillis = morphMillis(MORPH_EXIT_MILLIS, speed)
+    val exitTransMillis = morphMillis(MORPH_EXIT_TRANS_MILLIS, speed)
+    val gestureSettleMillis = morphMillis(MORPH_GESTURE_SETTLE_MILLIS, speed)
+    val gestureReleaseMillis = morphMillis(MORPH_GESTURE_RELEASE_MILLIS, speed)
 
     val initial = if (embedded) 1f else 0f
     val animProgress = remember { Animatable(initial) }
@@ -249,12 +262,12 @@ fun rememberMorphTransition(
         scope.launch {
             if (gestureBackProgress.value > 0f) {
                 coroutineScope {
-                    launch { scaleProgress.animateTo(1f, tween(MORPH_GESTURE_SETTLE_MILLIS)) }
-                    launch { gestureBackProgress.animateTo(0f, tween(MORPH_GESTURE_SETTLE_MILLIS)) }
-                    launch { centerLock.animateTo(0f, tween(MORPH_GESTURE_SETTLE_MILLIS)) }
+                    launch { scaleProgress.animateTo(1f, tween(gestureSettleMillis)) }
+                    launch { gestureBackProgress.animateTo(0f, tween(gestureSettleMillis)) }
+                    launch { centerLock.animateTo(0f, tween(gestureSettleMillis)) }
                 }
             } else {
-                centerLock.animateTo(0f, tween(MORPH_GESTURE_SETTLE_MILLIS))
+                centerLock.animateTo(0f, tween(gestureSettleMillis))
             }
         }
     }
@@ -275,14 +288,14 @@ fun rememberMorphTransition(
         scope.launch {
             coroutineScope {
                 // 缩放中心从屏幕中心平滑过渡回卡片锚点，形变位移随之接管
-                launch { gestureBackProgress.animateTo(0f, tween(MORPH_GESTURE_RELEASE_MILLIS)) }
-                launch { centerLock.animateTo(0f, tween(MORPH_GESTURE_RELEASE_MILLIS)) }
-                launch { scaleProgress.animateTo(0f, tween(MORPH_EXIT_MILLIS, easing = ExitEase)) }
-                launch { animProgress.animateTo(0f, tween(MORPH_EXIT_MILLIS, easing = ExitEase)) }
-                launch { animTransY.animateTo(0f, tween(MORPH_EXIT_TRANS_MILLIS, easing = TransExitEase)) }
+                launch { gestureBackProgress.animateTo(0f, tween(gestureReleaseMillis)) }
+                launch { centerLock.animateTo(0f, tween(gestureReleaseMillis)) }
+                launch { scaleProgress.animateTo(0f, tween(exitMillis, easing = ExitEase)) }
+                launch { animProgress.animateTo(0f, tween(exitMillis, easing = ExitEase)) }
+                launch { animTransY.animateTo(0f, tween(exitTransMillis, easing = TransExitEase)) }
             }
             // 背景快照缩放收得比页面慢：等它也回位再回调，宿主撤层时不会露出未回位的背景
-            val backgroundTail = MORPH_BACKGROUND_SCALE_EXIT_MILLIS - MORPH_EXIT_MILLIS
+            val backgroundTail = morphMillis(MORPH_BACKGROUND_SCALE_EXIT_MILLIS, speed) - exitMillis
             if (backgroundTail > 0) delay(backgroundTail.toLong())
             onBeforeFinish?.invoke()
             currentOnBack()
@@ -358,9 +371,9 @@ fun rememberMorphTransition(
         if (!autoStart) return@LaunchedEffect
         // 等一帧让静态首帧完整上屏，再从下一帧开始播放
         withFrameNanos { }
-        launch { scaleProgress.animateTo(1f, tween(MORPH_OPEN_MILLIS, easing = OpenEase)) }
-        launch { animProgress.animateTo(1f, tween(MORPH_OPEN_MILLIS, easing = OpenEase)) }
-        launch { animTransY.animateTo(1f, tween(MORPH_OPEN_TRANS_MILLIS, easing = TransOpenEase)) }
+        launch { scaleProgress.animateTo(1f, tween(openMillis, easing = OpenEase)) }
+        launch { animProgress.animateTo(1f, tween(openMillis, easing = OpenEase)) }
+        launch { animTransY.animateTo(1f, tween(openTransMillis, easing = TransOpenEase)) }
     }
 
     val animState = remember {

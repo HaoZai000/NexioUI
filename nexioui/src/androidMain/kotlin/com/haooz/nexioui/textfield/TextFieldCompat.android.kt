@@ -9,6 +9,7 @@ package com.haooz.nexioui.textfield
 
 import android.graphics.Typeface
 import android.os.Build
+import android.view.View
 import android.widget.TextView
 
 private val supportsWeightedTypeface: Boolean
@@ -37,4 +38,26 @@ internal fun TextView.applySelectionHandlesTint(color: Int) {
     runCatching { textSelectHandle?.setTint(color) }
     runCatching { textSelectHandleLeft?.setTint(color) }
     runCatching { textSelectHandleRight?.setTint(color) }
+}
+
+/**
+ * 挂回窗口时强制重排重绘。
+ *
+ * Compose 的 `AndroidViewHolder` 在节点摘下时 `removeAllViewsInLayout()`、挂回时再 `addView`；
+ * 这段时间里 `onMeasure` 走的是「子 View 不在自己名下 → 直接按约束尺寸交差」的短路分支，
+ * 原生 View 因此带着上一次的测量结果和显示列表回来 —— 文字还在，但不重排就不画，
+ * 要等用户点一下触发一次布局才现形（列表滚出滚回、页面切走再回来都是这条路径）。
+ * 在这里补一次 requestLayout + invalidate，让它一挂回就自己刷新。
+ */
+internal fun View.forceRelayoutOnAttach() {
+    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) {
+            // 挂回往往正处在布局过程中，此时直接 requestLayout 会被系统丢弃（还会打一条 warning），
+            // 挪到下一帧再重排；invalidate 可以立刻生效，先把旧显示列表作废。
+            v.invalidate()
+            v.post { v.requestLayout() }
+        }
+
+        override fun onViewDetachedFromWindow(v: View) = Unit
+    })
 }

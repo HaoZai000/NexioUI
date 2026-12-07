@@ -253,6 +253,10 @@ actual fun TextField(
 
                                 addTextChangedListener(textWatcher)
 
+                                // 列表滚出滚回 / 页面切走再回来时，原生 View 会被摘下再挂回，
+                                // 挂回后要自己重排重绘，否则只剩一个空壳，点一下才现形。
+                                forceRelayoutOnAttach()
+
                                 editTextHolder.value = this
                             }
                         },
@@ -270,6 +274,13 @@ actual fun TextField(
                             editText.setTextColor(textColor.toArgb())
                             editText.setHintTextColor(hintColor.toArgb())
                             editText.highlightColor = themeColor.copy(alpha = 0.2f).toArgb()
+                            if (editText.textSize != textStyle.fontSize.value) {
+                                editText.textSize = textStyle.fontSize.value
+                            }
+                            val newHint = if (useLabelAsPlaceholder) label else ""
+                            if (editText.hint?.toString() != newHint) {
+                                editText.hint = newHint
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -465,6 +476,9 @@ actual fun TextField(
                                     }
                                 })
 
+                                // 同上：挂回窗口后自己重排重绘，避免空壳
+                                forceRelayoutOnAttach()
+
                                 editTextHolder.value = this
                             }
                         },
@@ -478,6 +492,13 @@ actual fun TextField(
                             editText.setTextColor(textColor.toArgb())
                             editText.setHintTextColor(hintColor.toArgb())
                             editText.highlightColor = themeColor.copy(alpha = 0.2f).toArgb()
+                            if (editText.textSize != textStyle.fontSize.value) {
+                                editText.textSize = textStyle.fontSize.value
+                            }
+                            val newHint = if (useLabelAsPlaceholder) label else ""
+                            if (editText.hint?.toString() != newHint) {
+                                editText.hint = newHint
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )

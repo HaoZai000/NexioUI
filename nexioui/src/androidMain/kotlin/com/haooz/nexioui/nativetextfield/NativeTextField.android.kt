@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.viewinterop.AndroidView
 import com.haooz.nexioui.textfield.applySelectionHandlesTint
 import com.haooz.nexioui.textfield.applyWeightedTypeface
+import com.haooz.nexioui.textfield.forceRelayoutOnAttach
 import com.haooz.nexioui.theme.NexioTheme
 import kotlinx.coroutines.delay
 
@@ -149,11 +150,7 @@ actual fun NativeTextField(
                 }
                 imeOptions = keyboardOptions.toImeOptions(singleLine)
 
-                textAlignment = when (textAlign) {
-                    TextAlign.Center -> EditText.TEXT_ALIGNMENT_CENTER
-                    TextAlign.End, TextAlign.Right -> EditText.TEXT_ALIGNMENT_VIEW_END
-                    else -> EditText.TEXT_ALIGNMENT_VIEW_START
-                }
+                textAlignment = textAlign.toEditTextAlignment()
 
                 if (maxLength < Int.MAX_VALUE) {
                     filters = arrayOf(InputFilter.LengthFilter(maxLength))
@@ -190,6 +187,9 @@ actual fun NativeTextField(
 
                 addTextChangedListener(textWatcher)
 
+                // 列表滚出滚回 / 页面切走再回来时，原生 View 会被摘下再挂回，挂回后要自己刷新
+                forceRelayoutOnAttach()
+
                 editTextHolder.value = this
             }
         },
@@ -201,8 +201,23 @@ actual fun NativeTextField(
                 editText.addTextChangedListener(textWatcher)
             }
             editText.isEnabled = enabled
+            // 配色必须在 update 里重设：原生 View 只在 factory 里刷一次的话，
+            // 切深浅色后要等控件被销毁重建（离开页面再回来）才跟得上。
+            // TextView 的 setTextColor / setHintTextColor 内部会比对旧值，同色不会重复触发重排。
+            editText.setTextColor(textColor.toArgb())
+            editText.setHintTextColor(hintColor.toArgb())
             editText.highlightColor = themeColor.copy(alpha = 0.2f).toArgb()
             editText.imeOptions = keyboardOptions.toImeOptions(singleLine)
+            if (editText.textSize != textStyle.fontSize.value) {
+                editText.textSize = textStyle.fontSize.value
+            }
+            if (editText.hint?.toString() != hint) {
+                editText.hint = hint
+            }
+            val alignment = textAlign.toEditTextAlignment()
+            if (editText.textAlignment != alignment) {
+                editText.textAlignment = alignment
+            }
             // 掩码随焦点切换：聚焦显示明文、失焦恢复掩码
             val transformation = if (password) {
                 PasswordTransformationMethod.getInstance()
@@ -244,4 +259,11 @@ private fun View.finishEditing() {
     clearFocus()
     (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
         ?.hideSoftInputFromWindow(windowToken, 0)
+}
+
+/** Compose 的 [TextAlign] → 原生 `TextView` 的 alignment 常量。 */
+private fun TextAlign.toEditTextAlignment(): Int = when (this) {
+    TextAlign.Center -> EditText.TEXT_ALIGNMENT_CENTER
+    TextAlign.End, TextAlign.Right -> EditText.TEXT_ALIGNMENT_VIEW_END
+    else -> EditText.TEXT_ALIGNMENT_VIEW_START
 }

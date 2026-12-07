@@ -291,7 +291,7 @@ object SwitchDefaults {
             disabledCheckedThumbColor = if (dark) Color(0x29FFFFFF) else Color(0x8AFFFFFF),
             disabledUncheckedThumbColor = if (dark) Color(0x29FFFFFF) else Color(0x8AFFFFFF),
             checkedTrackColor = accent,
-            uncheckedTrackColor = if (dark) Color(0x40FFFFFF) else Color(0x29000000),
+            uncheckedTrackColor = if (dark) Color(0x3DFFFFFF) else Color(0x20000000),
             disabledCheckedTrackColor = Color(accent.copy(alpha = .3f).value),
             disabledUncheckedTrackColor = if (dark) Color(0x26FFFFFF) else Color(0x14000000),
             hoverOverlay = if (dark) Color(0x26FFFFFF) else Color(0x14000000),

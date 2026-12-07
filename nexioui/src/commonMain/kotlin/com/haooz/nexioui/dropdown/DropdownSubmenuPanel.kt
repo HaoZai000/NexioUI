@@ -22,16 +22,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -210,9 +206,9 @@ internal fun DropdownSubmenuPanel(
 
     // 二级不持有手势：命中、高光与形变全部读共享状态，由祖先节点的唯一手势驱动。
     val interactionScope = rememberCoroutineScope()
-    // 高光绘制节点坐标：指针从祖先坐标换算到本层局部坐标。
-    var highlightCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val highlight = remember(interactionScope, dragState) {
+    // 高光绘制节点坐标只在绘制期被读，不需要 snapshot 状态：布局回调写普通容器，避免逐次失效重组。
+    val highlightCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val highlight = remember(interactionScope, dragState, highlightCoordinates) {
         InteractiveHighlight(
             animationScope = interactionScope,
             // 指针在本层时才画：层级在绘制期读取，指针移动不触发重组。
@@ -220,7 +216,7 @@ internal fun DropdownSubmenuPanel(
                 if (dragState != null && dragState.pressLayer == 1) dragState.press else 0f
             },
             positionOverride = {
-                val coordinates = highlightCoordinates
+                val coordinates = highlightCoordinates[0]
                 if (dragState != null && coordinates != null) dragState.pointerIn(coordinates) else Offset.Zero
             },
             isDark = { GlassEnvironment.isDark },
@@ -243,6 +239,8 @@ internal fun DropdownSubmenuPanel(
     )
 
     val localDensity = LocalDensity.current
+    // 面板高度每次测量都会算，但只有变化时才写回调用方的 snapshot 状态。
+    val reportedHeight = remember { floatArrayOf(-1f) }
     // 展开时整体再下移 8dp：随 progress 从 0 到 8dp，收起反向归位。
     val openSlidePx = with(localDensity) { 8.dp.toPx() }
     val topInsetPx = with(localDensity) { contentTopPadding.toPx() }
@@ -350,7 +348,7 @@ internal fun DropdownSubmenuPanel(
             // [1] 按压高光，夹在材质与内容之间；指针在本层时绘制，离开即交还一级。
             Box(
                 modifier = Modifier
-                    .onGloballyPositioned { highlightCoordinates = it }
+                    .onGloballyPositioned { highlightCoordinates[0] = it }
                     .then(highlight.modifier),
             )
             // [2] 内容层。
@@ -400,7 +398,11 @@ internal fun DropdownSubmenuPanel(
         val currentHeight = (startHeightPx + (naturalHeight - startHeightPx) * p)
             .roundToInt()
             .coerceAtLeast(1)
-        onHeight(currentHeight.toFloat())
+        val heightFloat = currentHeight.toFloat()
+        if (reportedHeight[0] != heightFloat) {
+            reportedHeight[0] = heightFloat
+            onHeight(heightFloat)
+        }
         val fill = Constraints.fixed(width, currentHeight)
         val materialPlaceable = measurables[0].measure(fill)
         val highlightPlaceable = measurables[1].measure(fill)
@@ -520,7 +522,7 @@ internal fun DropdownMenuRowContent(
                         animationSpec = spring(dampingRatio = 0.8f, stiffness = 620f),
                     )
                 }
-                ImageCompatArrow(rotation.value, arrowColor)
+                ImageCompatArrow(rotation, arrowColor)
             }
             selected -> {
                 Spacer(modifier = Modifier.size(8.dp))
@@ -536,14 +538,15 @@ internal fun DropdownMenuRowContent(
 }
 
 @Composable
-private fun ImageCompatArrow(rotation: Float, color: Color) {
+private fun ImageCompatArrow(rotation: Animatable<Float, *>, color: Color) {
     Image(
         imageVector = NexioIcons.Basic.ArrowRight,
         contentDescription = null,
         colorFilter = ColorFilter.tint(color),
+        // 逐帧读动画值放在绘制期：箭头旋转不再触发整行重组。
         modifier = Modifier
             .size(width = 10.dp, height = 16.dp)
-            .rotate(rotation),
+            .graphicsLayer { rotationZ = rotation.value },
     )
 }
 

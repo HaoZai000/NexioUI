@@ -213,17 +213,17 @@ class DropdownPanelDragSelectState(
     /** 祖先节点在 root 中的位置，用于把指针换算到 root 坐标与各层局部坐标。 */
     internal var hostBoundsInRoot: Rect? = null
 
-    /** 指针在祖先节点局部坐标中的位置。 */
+    /** 指针在祖先节点局部坐标中的位置。绘制期会读它定位高光，必须保持为 snapshot 状态。 */
     internal var pointerHost by mutableStateOf(Offset.Zero)
 
     /** 一级面板内容区（root 坐标）；按压必须落在这里或二级面板内才接管。 */
-    internal var contentBoundsInRoot by mutableStateOf<Rect?>(null)
+    internal var contentBoundsInRoot: Rect? = null
 
     /** 一级按压高光绘制节点坐标。 */
     internal var firstLevelHighlightCoordinates: LayoutCoordinates? = null
 
-    /** 二级面板当前占位（root 坐标）；null 表示未挂载。 */
-    internal var submenuBoundsInRoot by mutableStateOf<Rect?>(null)
+    /** 二级面板当前占位（root 坐标）；null 表示未挂载。只在手势期读取，不进 snapshot。 */
+    internal var submenuBoundsInRoot: Rect? = null
 
     /** 二级是否接管按压与命中：二级展开即为 true，收起一开始即 false */
     internal var submenuActive by mutableStateOf(false)
@@ -467,8 +467,12 @@ class DropdownPanelDragSelectState(
 
     internal fun hitTest(position: Float): DropdownPanelEntry? {
         val layer = activeLayer()
-        val hit = entries.firstOrNull {
-            it.enabled && it.layer == layer && position >= it.start && position < it.end
+        var hit: DropdownPanelEntry? = null
+        for (entry in entries) {
+            if (entry.enabled && entry.layer == layer && position >= entry.start && position < entry.end) {
+                hit = entry
+                break
+            }
         }
         selected = hit
         maskTarget = hit ?: nearestEntry(position, layer)
@@ -476,8 +480,13 @@ class DropdownPanelDragSelectState(
     }
 
     /** 当前参与命中的最高层；二级 entries 存在时一级不再命中。 */
-    private fun activeLayer(): Int =
-        entries.filter { it.enabled }.maxOfOrNull { it.layer } ?: 0
+    private fun activeLayer(): Int {
+        var highest = 0
+        for (entry in entries) {
+            if (entry.enabled && entry.layer > highest) highest = entry.layer
+        }
+        return highest
+    }
 
     /** 未命中时钳到最近项：滑到底为末项、滑到顶为首项。 */
     private fun nearestEntry(position: Float, layer: Int): DropdownPanelEntry? {

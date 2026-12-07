@@ -864,7 +864,9 @@ fun MorphDropdownMenu(
                 menuFraction = { fraction.value },
                 anchorTopPx = submenuState.anchorTopPx,
                 anchorOffsetRemainderPx = submenuOffsetRemainderPx,
-                onHeight = { submenuState.panelHeightPx = it },
+                onHeight = { height ->
+                    if (submenuState.panelHeightPx != height) submenuState.panelHeightPx = height
+                },
                 entriesEnabled = submenuOpen,
                 slideDown = true,
                 expandUpward = expandUpward,
@@ -914,9 +916,9 @@ fun MorphDropdownMenuItem(
     val dragSelect = LocalDropdownPanelDragSelect.current
     // 二级面板内的行按 layer 1 命中；一级行保持 0。
     val isSubmenuRow = LocalDropdownDragLayer.current > 0
-    // 本行在 root 里的顶部与高度：二级对齐锚点与展开起点。
-    var rowTopInRoot by remember { mutableFloatStateOf(0f) }
-    var rowHeightPx by remember { mutableFloatStateOf(0f) }
+    // 本行在 root 里的顶部与高度只在展开回调里读：用普通容器承接布局回调，
+    // 避免每次位置写入都触发这一行重组。
+    val rowMetrics = remember { FloatArray(2) }
 
     // 展开期间持续刷新子级内容：调用方每次重组给的是新 lambda。
     if (expanded) {
@@ -925,11 +927,11 @@ fun MorphDropdownMenuItem(
 
     val expandSubmenu: (Boolean) -> Unit = { byHover ->
         if (children != null && submenu != null && (!byHover || !expanded)) {
-            val anchor = (rowTopInRoot - (dragSelect?.panelTopInRoot ?: 0f)).coerceAtLeast(0f)
+            val anchor = (rowMetrics[0] - (dragSelect?.panelTopInRoot ?: 0f)).coerceAtLeast(0f)
             submenu.expand(
                 key = key,
                 anchorTopPx = anchor,
-                anchorHeightPx = rowHeightPx,
+                anchorHeightPx = rowMetrics[1],
                 byHover = byHover,
                 header = {
                     SubmenuRow(
@@ -982,8 +984,8 @@ fun MorphDropdownMenuItem(
             .padding(horizontal = 8.dp)
             .clip(ContinuousRoundedRectangle(17.dp))
             .onGloballyPositioned {
-                rowTopInRoot = it.boundsInRoot().top
-                rowHeightPx = it.size.height.toFloat()
+                rowMetrics[0] = it.boundsInRoot().top
+                rowMetrics[1] = it.size.height.toFloat()
             }
             .graphicsLayer {
                 // 只隐掉被点击展开的那一行；其余行保持原样，不随二级面板覆盖而消失。

@@ -14,11 +14,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -242,15 +239,14 @@ internal fun DropdownEntriesPopupContent(
             key(entryIdx, itemIdx) {
                 val isFirstRow = isFirstEntry && itemIdx == 0
                 val expanded = submenu != null && submenu.expandedKey === option
-                var rowTopInPanel by remember { mutableFloatStateOf(0f) }
-                var rowHeightPx by remember { mutableFloatStateOf(0f) }
+                val rowMetrics = remember { FloatArray(2) }
                 Box(
                     modifier = Modifier
                         .onGloballyPositioned { coordinates ->
-                            rowTopInPanel = dragSelect?.panelCoordinates
+                            rowMetrics[0] = dragSelect?.panelCoordinates
                                 ?.localPositionOf(coordinates, Offset.Zero)?.y
                                 ?: (coordinates.boundsInRoot().top - (dragSelect?.panelTopInRoot ?: 0f))
-                            rowHeightPx = coordinates.size.height.toFloat()
+                            rowMetrics[1] = coordinates.size.height.toFloat()
                         }
                         .graphicsLayer {
                             val sub = submenu
@@ -263,9 +259,9 @@ internal fun DropdownEntriesPopupContent(
                         if (option.hasChildren && submenu != null &&
                             (!byHover || submenu.expandedKey !== option)
                         ) {
-                            val anchor = rowTopInPanel.coerceAtLeast(0f)
+                            val anchor = rowMetrics[0].coerceAtLeast(0f)
                             val anchorTop = anchor + if (isFirstRow) firstRowInsetPx else 0f
-                            val anchorHeight = (rowHeightPx - if (isFirstRow) firstRowInsetPx else 0f)
+                            val anchorHeight = (rowMetrics[1] - if (isFirstRow) firstRowInsetPx else 0f)
                                 .coerceAtLeast(1f)
                             submenu.expand(
                                 key = option,

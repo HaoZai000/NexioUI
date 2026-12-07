@@ -410,6 +410,7 @@ private fun DropdownPopupOverlay(
     content: @Composable () -> Unit,
 ) {
     val anchors = remember { DropdownPopupAnchors() }
+    val currentOnScrimClick by rememberUpdatedState(onScrimClick)
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val windowInfo = LocalWindowInfo.current
@@ -441,7 +442,7 @@ private fun DropdownPopupOverlay(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { hostPositionInWindow = it.positionInWindow() }
-            .pointerInput(Unit) { detectTapGestures { onScrimClick() } }
+            .pointerInput(Unit) { detectTapGestures { currentOnScrimClick() } }
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(
                     constraints.copy(minWidth = 0, minHeight = 0),
@@ -547,9 +548,6 @@ private fun DropdownPopupPanel(
         }
     }
 
-    // 动画期间靠帧号触发重组刷新 shape 实例；静止时不重组。
-    val frame = remember { derivedStateOf { (fractionProgress() * 400f).roundToInt() } }.value
-
     val style = DropdownPanelStyle(
         cornerRadius = PanelCornerRadius,
         backgroundColor = backgroundColor,
@@ -560,7 +558,6 @@ private fun DropdownPopupPanel(
         liquidGlassBackdrop = if (useGlass) liquidGlassBackdrop else null,
         glassEffects = glassEffects,
         surfaceAlpha = surfaceAlpha,
-        frame = frame,
         fractionProgress = fractionProgress,
         originProgress = originProgress,
         isEntering = show,
@@ -771,7 +768,9 @@ private fun DropdownPopupPanel(
                     collapsedHeightPx = submenu.anchorHeightPx,
                     // 二级与一级同宽，箭头与勾选才会落在同一条竖线上。
                     panelWidth = with(localDensity) { contentPlaceable.width.toDp() },
-                    onHeight = { submenu.panelHeightPx = it },
+                    onHeight = { height ->
+                        if (submenu.panelHeightPx != height) submenu.panelHeightPx = height
+                    },
                     // 收起动画一开始就关掉本层命中，指针不必移动，命中立即回落到一级。
                     entriesEnabled = submenu.expandedKey != null,
                     // 跟随一级的翻转方向：上翻时贴行底向上生长。
@@ -818,7 +817,6 @@ private class DropdownPanelStyle(
     val liquidGlassBackdrop: GlassBackdrop?,
     val glassEffects: GlassEffectScope.() -> Unit,
     val surfaceAlpha: Float,
-    val frame: Int,
     val fractionProgress: () -> Float,
     val originProgress: () -> Float,
     val isEntering: Boolean,
@@ -923,8 +921,10 @@ private fun DropdownPopupMenuLayer(
     content: @Composable () -> Unit,
 ) {
     val dragSelect = LocalDropdownPanelDragSelect.current
+    // 帧号只在本节点读：父面板不再逐帧重组，菜单项内容不跟着重建。
+    val frame = remember { derivedStateOf { (style.fractionProgress() * 400f).roundToInt() } }.value
     val clipShape = AnimatedPanelRectShape(
-        rectKey = listOf(style.frame),
+        rectKey = listOf(frame),
         cornerRadius = style.cornerRadius,
         rectProvider = { width, height ->
             val rect = style.rectOf(width, height)(
@@ -1010,8 +1010,9 @@ private fun DropdownGlassCanvas(
     highlight: InteractiveHighlight,
     highlightState: DropdownPanelDragSelectState? = null,
 ) {
+    val frame = remember { derivedStateOf { (style.fractionProgress() * 400f).roundToInt() } }.value
     val panelShape: Shape = AnimatedPanelRectShape(
-        rectKey = listOf(style.frame, canvasWidth.roundToInt(), canvasHeight.roundToInt()),
+        rectKey = listOf(frame, canvasWidth.roundToInt(), canvasHeight.roundToInt()),
         cornerRadius = style.cornerRadius,
         rectProvider = rect,
     )

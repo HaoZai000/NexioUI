@@ -605,11 +605,15 @@ fun MorphDropdownMenu(
                         o.y + targetHeight.toPx() * k - bouncePx + drag.translationY
                     }
 
-                    // 二级展开时一级以右上角为锚点缩到 0.96。
+                    // 二级展开时一级缩到 0.96。下翻锚右上角、上翻锚右下角
                     val shrink = 1f - 0.04f * submenuProgress.value
                     scaleX = shrink
                     scaleY = shrink
-                    transformOrigin = TransformOrigin(1f, 0f)
+                    transformOrigin = if (expandUpward) {
+                        TransformOrigin(1f, 1f)
+                    } else {
+                        TransformOrigin(1f, 0f)
+                    }
                 }
                 .size(width = width, height = height)
                 // 面板 root 位置：菜单项据此把 boundsInRoot 换算成面板局部坐标。
@@ -830,10 +834,16 @@ fun MorphDropdownMenu(
             // 锚点固定、单向生长：向下贴行顶边，向上贴行底边，各让开一个内容内边距。
             val downOffsetPx = (submenuState.anchorTopPx - insetPx).coerceAtLeast(0f)
             val downOffsetInt = downOffsetPx.roundToInt()
-            val submenuOffsetRemainderPx = if (expandUpward) 0f else downOffsetPx - downOffsetInt
+            // 上翻 slide 为上移 8dp，offset 少退一个 inset，两者抵消后底边贴行底。
             val upOffsetPx = with(LocalDensity.current) {
-                targetHeight.toPx() - submenuState.anchorTopPx -
-                    submenuState.anchorHeightPx - insetPx
+                (targetHeight.toPx() - submenuState.anchorTopPx -
+                    submenuState.anchorHeightPx - insetPx).coerceAtLeast(0f)
+            }
+            val upOffsetInt = upOffsetPx.roundToInt()
+            val submenuOffsetRemainderPx = if (expandUpward) {
+                upOffsetInt - upOffsetPx
+            } else {
+                downOffsetPx - downOffsetInt
             }
             val submenuQuickFade: () -> Float = {
                 ((fraction.value - 0.75f) / 0.25f).coerceIn(0f, 1f)
@@ -870,7 +880,7 @@ fun MorphDropdownMenu(
                     .offset {
                         IntOffset(
                             0,
-                            if (expandUpward) -upOffsetPx.roundToInt() else downOffsetInt,
+                            if (expandUpward) -upOffsetInt else downOffsetInt,
                         )
                     },
             )

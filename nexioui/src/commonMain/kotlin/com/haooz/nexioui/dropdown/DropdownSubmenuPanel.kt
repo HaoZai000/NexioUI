@@ -95,6 +95,10 @@ internal val SubmenuContentVerticalPadding = 8.dp
 /** 菜单行左右内缩；二级补回此量以与一级行对齐。 */
 internal val SubmenuRowInset = DropdownRowOuterInset
 
+/** 二级分界线 */
+private val SubmenuDividerHorizontalPadding = 20.dp
+private val SubmenuDividerThickness = 0.8.dp
+
 /** 与一级菜单行共用的尺寸，保证两级逐像素一致。 */
 private val RowCornerRadius = 17.dp
 private val RowContentHorizontalPadding = 14.dp
@@ -254,13 +258,10 @@ internal fun DropdownSubmenuPanel(
             .pointerInput(Unit) { }
             // 整块菜单收起时随之缩放，锚在外层菜单右上角（本节点局部坐标 (width, -(anchorTop - inset))）。
             .graphicsLayer {
-                // 补回亚像素余量；展开时让开 8dp，向上展开时方向相反。
+                // 补回亚像素余量；展开时下移 8dp 让开，上翻取负改上移
                 val openProgress = progress().coerceIn(0f, 1f)
-                val openSlide = if (slideDown) {
-                    openSlidePx * openProgress * (if (expandUpward) -1f else 1f)
-                } else {
-                    0f
-                }
+                val slideTargetPx = if (expandUpward) -openSlidePx else openSlidePx
+                val openSlide = if (slideDown) slideTargetPx * openProgress else 0f
                 translationY = anchorOffsetRemainderPx + openSlide
                 val f = menuFraction().coerceIn(0f, 1f)
                 if (f < 0.999f) {
@@ -378,19 +379,11 @@ internal fun DropdownSubmenuPanel(
                 ) {
                     if (expandUpward) {
                         content?.invoke()
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                            thickness = 0.5.dp,
-                            color = if (isLightTheme) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.1f),
-                        )
+                        DropdownSubmenuDivider(isLightTheme)
                         header?.invoke()
                     } else {
                         header?.invoke()
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                            thickness = 0.5.dp,
-                            color = if (isLightTheme) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.1f),
-                        )
+                        DropdownSubmenuDivider(isLightTheme)
                         content?.invoke()
                     }
                 }
@@ -419,6 +412,24 @@ internal fun DropdownSubmenuPanel(
         }
 
     }
+}
+
+/** 二级菜单分界线；形变菜单与列表菜单共用此实现，参数改动两边同时生效。 */
+@Composable
+private fun DropdownSubmenuDivider(isLightTheme: Boolean) {
+    HorizontalDivider(
+        modifier = Modifier.padding(
+            horizontal = SubmenuDividerHorizontalPadding,
+            // 与面板最上/最下的内边距一致，分界线上下留白不再是半个值。
+            vertical = SubmenuContentVerticalPadding,
+        ),
+        thickness = SubmenuDividerThickness,
+        color = if (isLightTheme) {
+            Color.Black.copy(alpha = 0.06f)
+        } else {
+            Color.White.copy(alpha = 0.1f)
+        },
+    )
 }
 
 /**

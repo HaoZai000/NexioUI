@@ -729,10 +729,14 @@ private fun DropdownPopupPanel(
             null
         }
         val submenuInsetPx = with(localDensity) { SubmenuContentVerticalPadding.toPx() }
-        // 布局只能整像素落位；把锚点亚像素余量补到面板的 graphicsLayer 上。
-        val submenuOffsetExactPx = (submenu?.anchorTopPx ?: 0f) - submenuInsetPx
-        val submenuOffsetPx = submenuOffsetExactPx.roundToInt()
-        val submenuOffsetRemainderPx = submenuOffsetExactPx - submenuOffsetPx
+
+        val showAbove = anchors.showAbove
+        val downBaseExactPx = (submenu?.anchorTopPx ?: 0f) - submenuInsetPx
+        val upBaseExactPx = roomPx + (submenu?.anchorTopPx ?: 0f) +
+            (submenu?.anchorHeightPx ?: 0f) + submenuInsetPx
+        val submenuBaseExactPx = if (showAbove) upBaseExactPx else downBaseExactPx
+        val submenuBaseIntPx = submenuBaseExactPx.roundToInt()
+        val submenuOffsetRemainderPx = submenuBaseExactPx - submenuBaseIntPx
         val submenuPlaceable = if (submenuSlotMounted && submenu != null) {
             // 整块菜单退场/预测返回时，二级快速淡出，避免它跟着一级慢慢缩。
             // fraction 从 1 降到 0.75 的过程内淡完，即退场前 25% 就消失。
@@ -770,7 +774,9 @@ private fun DropdownPopupPanel(
                     onHeight = { submenu.panelHeightPx = it },
                     // 收起动画一开始就关掉本层命中，指针不必移动，命中立即回落到一级。
                     entriesEnabled = submenu.expandedKey != null,
-                    // 列表版二级随展开进度下移 8dp。
+                    // 跟随一级的翻转方向：上翻时贴行底向上生长。
+                    expandUpward = showAbove,
+                    // 列表版二级随展开进度让开 8dp，上翻由面板内部取负。
                     slideDown = true,
                     backdrop = submenuBackdrop,
                     fill = ThemeFill,
@@ -788,11 +794,12 @@ private fun DropdownPopupPanel(
             contentPlaceable.place(roomPx, roomPx)
             scrimPlaceable?.place(0, 0)
             if (submenu != null && submenuPlaceable != null) {
-                // x 与一级内容左缘重合；y 相对一级内容层顶，画布需补 roomPx。
-                submenuPlaceable.place(
-                    roomPx,
-                    roomPx + submenuOffsetPx,
-                )
+                val y = if (showAbove) {
+                    submenuBaseIntPx - submenuPlaceable.height
+                } else {
+                    roomPx + submenuBaseIntPx
+                }
+                submenuPlaceable.place(roomPx, y)
             }
         }
     }
@@ -850,16 +857,17 @@ private class DropdownPanelStyle(
         var rawWidth = baseWidth
         var rawHeight = baseHeight
         var rawLeft = (if (anchorRight()) naturalWidth - rawWidth else 0f) + migrationX
-        val rawTop = (if (anchorBottom()) naturalHeight - rawHeight else 0f) + migrationY
+        var rawTop = (if (anchorBottom()) naturalHeight - rawHeight else 0f) + migrationY
 
         // 二级展开时一级退后：在面板矩形层缩到 0.96，只作用一级玻璃/内容，
-        // 不会缩小同容器里的二级。右上角锚点：右对齐时左边补回缩掉的宽度，top 不动。
         val subShrink = 1f - 0.04f * submenuProgress().coerceIn(0f, 1f)
         if (subShrink < 0.999f) {
             val nextWidth = rawWidth * subShrink
             if (anchorRight()) rawLeft += rawWidth - nextWidth
             rawWidth = nextWidth
-            rawHeight *= subShrink
+            val nextHeight = rawHeight * subShrink
+            if (anchorBottom()) rawTop += rawHeight - nextHeight
+            rawHeight = nextHeight
         }
 
         val maxWidth = maxOf(canvasWidth, naturalWidth + 2 * overshootRoomPx)
@@ -950,8 +958,9 @@ private fun DropdownPopupMenuLayer(
                     scaleX = contentScale
                     scaleY = contentScale
                     if (style.submenuProgress().coerceIn(0f, 1f) > 0.001f) {
-                        // 二级展开时一级以右上角为锚点退到 0.96，与 Morph 的
-                        // TransformOrigin(1f, 0f) 一致；用中心锚点会让首行每帧上漂约 1dp。
+                        // 二级展开时一级退到 0.96，锚点固定右上角：
+                        // 列表上翻只是面板整体翻到锚点上方，内部内容仍从上到下排，
+                        // 所以缩放锚点不随翻转镜像；用中心锚点会让首行每帧上漂约 1dp。
                         transformOrigin = TransformOrigin(1f, 0f)
                         translationX = rect[0] - style.overshootRoomPx - size.width * (1f - contentScale)
                         translationY = rect[1] - style.overshootRoomPx
@@ -1080,10 +1089,6 @@ private fun DropdownMaterialLayer(
                 .fillMaxSize()
                 .graphicsLayer { alpha = style.containerAlpha(style.fractionProgress()) }
                 .clip(panelShape)
-                // 玻璃层下始终铺一层底色：采样不可用时有兜底。
-                .drawBehind {
-                    drawRect(style.backgroundColor.copy(alpha = style.surfaceAlpha))
-                }
                 .then(
                     if (backdrop != null) {
                         Modifier.drawBackdrop(
@@ -1094,7 +1099,9 @@ private fun DropdownMaterialLayer(
                             onDrawSurface = null,
                         )
                     } else {
-                        Modifier
+                        Modifier.drawBehind {
+                            drawRect(style.backgroundColor.copy(alpha = style.surfaceAlpha))
+                        }
                     }
                 ),
         )

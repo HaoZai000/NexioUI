@@ -58,6 +58,9 @@ object NexioMaterial {
     /** 对话框 / 贴底弹窗采样模糊半径（dp）。 */
     fun glassDialogBlurDp(): Float = glassLevel.tuning().dialogBlurDp
 
+    /** 底部弹层背景采样模糊半径（dp）。 */
+    fun glassSheetBlurDp(): Float = glassLevel.tuning().sheetBlurDp
+
     /** 玻璃材质总开关。 */
     fun glassEffectsEnabled(): Boolean = glassLevel.tuning().glassEffectsEnabled
 

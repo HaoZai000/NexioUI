@@ -53,7 +53,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.haooz.nexioui.material.NexioMaterial
+import com.haooz.nexioui.textfield.LocalNexioTextFieldInDialog
+import com.haooz.nexioui.segmentedcontrol.LocalNexioSegmentedInDialog
 import com.haooz.nexioui.overlaydialog.DialogLayout
+import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
 import com.haooz.nexioui.scrolledge.LocalScrollEdgeState
 import com.haooz.nexioui.scrolledge.ScrollEdgeState
 import com.haooz.nexioui.theme.NexioTheme
@@ -102,6 +105,7 @@ fun BlurBottomSheetTablet(
     /** 标题栏与 [header] 的竖向间距：调它会改变 header 的位置，调用方算内容让位时要一并加上 */
     headerTopPadding: Dp = 0.dp,
     onSheetContentBackdropCreated: ((GlassBackdrop?) -> Unit)? = null,
+    liquidGlassBackdrop: GlassBackdrop? = LocalOverlayDialogBackdrop.current,
     contentRecordKey: Any? = null,
     contentMustRecord: (() -> Boolean)? = null,
     content: @Composable () -> Unit,
@@ -133,6 +137,7 @@ fun BlurBottomSheetTablet(
             header = header,
             headerTopPadding = headerTopPadding,
             onSheetContentBackdropCreated = onSheetContentBackdropCreated,
+            liquidGlassBackdrop = liquidGlassBackdrop,
             contentRecordKey = contentRecordKey,
             contentMustRecord = contentMustRecord,
             content = content,
@@ -156,6 +161,7 @@ private fun BlurBottomSheetTabletContent(
     header: (@Composable () -> Unit)? = null,
     headerTopPadding: Dp = 0.dp,
     onSheetContentBackdropCreated: ((GlassBackdrop?) -> Unit)? = null,
+    liquidGlassBackdrop: GlassBackdrop? = null,
     contentRecordKey: Any? = null,
     contentMustRecord: (() -> Boolean)? = null,
     content: @Composable () -> Unit,
@@ -186,6 +192,9 @@ private fun BlurBottomSheetTabletContent(
     } else {
         Color(0xFFF2F2F2)
     }
+    // 显式给了底色就当调用方要覆盖材质，不再上玻璃。
+    val sheetSurfaceBackdrop = if (sheetBackgroundColor != null) null else liquidGlassBackdrop
+    val glassSheet = sheetGlassActive(sheetSurfaceBackdrop)
 
     LaunchedEffect(show) {
         if (show) {
@@ -276,12 +285,10 @@ private fun BlurBottomSheetTabletContent(
                 .blurBottomSheetDetentHeight(detentState)
                 .then(if (isBottomAligned) Modifier.padding(bottom = 20.dp) else Modifier)
                 .clip(sheetShape)
-                .background(sheetBgColor)
+                .then(if (glassSheet) Modifier else Modifier.background(sheetBgColor))
                 .sheetRimHighlight(isDark, 38.dp)
                 // 居中窄条已与窗口边缘留有水平间距。
                 .consumeWindowInsets(PaddingValues(horizontal = horizontalGap))
-                .onGloballyPositioned { coordinates ->
-                }
                 .pointerInput(Unit) {
                     // 消费弹窗空白处的点击，防止穿透到背景层触发关闭。
                     detectTapGestures(onTap = {})
@@ -295,19 +302,19 @@ private fun BlurBottomSheetTabletContent(
             content = {
                 val edge = remember { ScrollEdgeState() }
                 val topBarMaterial = rememberSheetTopBarMaterial(edge)
-                val shadowAlpha = topBarMaterial.shadowAlphaAnimatable
-
-                // 录制时先铺弹窗底色，空隙处采到的是实底。
                 val sheetContentBackdrop = rememberLayerBackdrop(
-                    onDraw = remember(sheetBgColor) {
+                    onDraw = remember(sheetBgColor, glassSheet) {
                         {
-                            drawRect(sheetBgColor)
+                            if (!glassSheet) drawRect(sheetBgColor)
                             drawContent()
                         }
                     },
                 )
                 LaunchedEffect(sheetContentBackdrop) {
                     onSheetContentBackdropCreated?.invoke(sheetContentBackdrop)
+                }
+                val mustRecordContent = remember(contentMustRecord, edge) {
+                    { contentMustRecord?.invoke() == true || edge.overScrollPx != 0f }
                 }
 
                 val materialNone = NexioMaterial.isNone()
@@ -319,13 +326,15 @@ private fun BlurBottomSheetTabletContent(
                     }
                 }
 
-                val placeholderOnDraw: DrawScope.() -> Unit = remember(sheetBgColor) {
+                val placeholderOnDraw: DrawScope.() -> Unit = remember(sheetBgColor, glassSheet) {
                     {
-                        drawRect(
-                            color = sheetBgColor,
-                            topLeft = Offset(-size.width, -size.height),
-                            size = Size(size.width * 3f, size.height * 3f),
-                        )
+                        if (!glassSheet) {
+                            drawRect(
+                                color = sheetBgColor,
+                                topLeft = Offset(-size.width, -size.height),
+                                size = Size(size.width * 3f, size.height * 3f),
+                            )
+                        }
                     }
                 }
                 val placeholderBackdrop = rememberCanvasBackdrop(placeholderOnDraw)
@@ -336,6 +345,8 @@ private fun BlurBottomSheetTabletContent(
                     LocalSheetContentBackdrop provides
                         if (sheetBackdropMounted) sheetContentBackdrop else placeholderBackdrop,
                     LocalBlurBottomSheetContentExpanded provides isDetentExpanded,
+                    LocalNexioTextFieldInDialog provides true,
+                    LocalNexioSegmentedInDialog provides true,
                 ) {
                     BlurBottomSheetDragHandle(
                         onDrag = detentState::dragBy,
@@ -350,7 +361,7 @@ private fun BlurBottomSheetTabletContent(
                         },
                     )
 
-                    // 内容区域：采样层捕获「底色 + 内容」。
+                    // 内容区域：采样层捕获「背景（玻璃）+ 内容」，顶栏按钮、渐进模糊与空白处都读这份。
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -361,13 +372,24 @@ private fun BlurBottomSheetTabletContent(
                                     Modifier.wrapContentHeight()
                                 },
                             )
-                            .sheetTopOpacityMask(82.dp) { shadowAlpha.value }
                             .then(
                                 if (sheetBackdropMounted) {
                                     Modifier.layerBackdrop(
                                         sheetContentBackdrop,
                                         recordKey = contentRecordKey,
-                                        mustRecord = contentMustRecord,
+                                        mustRecord = mustRecordContent,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            // 必须放在采样层内侧：录制时把玻璃背景一起录进采样层。
+                            .then(
+                                if (glassSheet) {
+                                    Modifier.sheetGlassLayer(
+                                        shape = sheetShape,
+                                        cornerRadius = 38.dp,
+                                        backdrop = sheetSurfaceBackdrop,
                                     )
                                 } else {
                                     Modifier

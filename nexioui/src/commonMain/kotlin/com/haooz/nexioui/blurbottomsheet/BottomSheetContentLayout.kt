@@ -20,22 +20,20 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -48,6 +46,7 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.NavigationEventState
 import androidx.navigationevent.compose.rememberNavigationEventState
+import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
 import com.haooz.nexioui.scrolledge.ScrollEdgeState
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
@@ -200,40 +199,6 @@ fun Modifier.sheetRimHighlight(
     }
 }
 
-/** 内容顶部随滚动渐隐的遮罩。 */
-internal fun Modifier.sheetTopOpacityMask(
-    height: Dp,
-    strength: () -> Float,
-): Modifier = graphicsLayer {
-    compositingStrategy = CompositingStrategy.Offscreen
-}.drawWithCache {
-    val maskHeight = height.toPx()
-    val stops = arrayOf(
-        0f to Color.White.copy(alpha = 0.85f),
-        0.45f to Color.White.copy(alpha = 0.55f),
-        0.7f to Color.White.copy(alpha = 0.32f),
-        0.85f to Color.White.copy(alpha = 0.14f),
-        0.93f to Color.White.copy(alpha = 0.05f),
-        1f to Color.Transparent,
-    )
-    val brush = Brush.verticalGradient(
-        colorStops = stops,
-        startY = 0f,
-        endY = maskHeight,
-    )
-    onDrawWithContent {
-        drawContent()
-        val progress = strength().coerceIn(0f, 1f)
-        if (progress > 0f) {
-            drawRect(
-                brush = brush,
-                size = Size(size.width, maskHeight),
-                alpha = progress,
-                blendMode = BlendMode.DstOut,
-            )
-        }
-    }
-}
 
 /**
  * 弹窗标题栏材质：判据来自弹窗自己的 [ScrollEdgeState]。
@@ -369,7 +334,7 @@ internal fun BlurBottomSheetDragHandle(
 }
 
 /**
- * 弹窗顶部渐隐底色与标题栏。
+ * 弹窗顶部渐隐与标题栏。
  *
  * @param titleBarHeight 标题栏固定高度，保证有无操作按钮时标题都垂直居中。
  * @param titleBarModifier 附加到标题栏（不含渐变层）的修饰符，用于平板版的水平避让。
@@ -388,31 +353,36 @@ internal fun BlurBottomSheetHeader(
     header: (@Composable () -> Unit)? = null,
 ) {
     Box(modifier = Modifier.fillMaxWidth()) {
-        val titleBarPx = with(LocalDensity.current) { titleBarHeight.toPx() }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(titleBarHeight + 72.dp)
-                .zIndex(1f)
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to sheetBgColor,
-                            0.2f to sheetBgColor.copy(alpha = 0.95f),
-                            0.5f to sheetBgColor.copy(alpha = 0.8f),
-                            0.8f to sheetBgColor.copy(alpha = 0.45f),
-                            1.0f to sheetBgColor.copy(alpha = 0f),
-                        ),
-                        startY = 0f,
-                        endY = titleBarPx,
-                    ),
-                ),
-        )
+        val density = LocalDensity.current
+        // 糊带高度跟着顶栏实际高度走：标题栏 + header，末尾留 8dp 淡出。
+        var titleBlockHeightPx by remember { mutableIntStateOf(0) }
+        val bandHeight = with(density) {
+            (if (titleBlockHeightPx > 0) titleBlockHeightPx.toDp() else titleBarHeight) + 8.dp
+        }
+        // 采样层复用弹窗已有的那份；渐进模糊自身带降级，这里不再另写兜底。
+        val contentBackdrop = LocalSheetContentBackdrop.current
+        val topBarMaterial = LocalSheetTopBarMaterial.current
+        if (contentBackdrop != null) {
+            ProgressiveBlurTopBar(
+                backdrop = contentBackdrop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(bandHeight)
+                    .zIndex(1f)
+                    // 滚动到标题栏下面才亮：在绘制期读 alpha，动画期间不重组整个弹窗。
+                    .graphicsLayer { alpha = topBarMaterial.backdropAlpha },
+                height = bandHeight,
+                tintColor = sheetBgColor,
+                useFakeProgressiveBlur = false,
+            ) {
+            }
+        }
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .zIndex(2f),
+                .zIndex(2f)
+                .onSizeChanged { titleBlockHeightPx = it.height },
         ) {
             Box(
                 modifier = Modifier

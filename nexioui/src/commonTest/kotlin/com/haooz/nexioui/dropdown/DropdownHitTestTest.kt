@@ -1,8 +1,12 @@
 package com.haooz.nexioui.dropdown
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 /**
  * 两套菜单共用的滑选命中逻辑：优化改写后用这组测试锁住行为。
@@ -59,5 +63,14 @@ class DropdownHitTestTest {
 
         assertNull(state.hitTest(25f))
         assertSame(enabled, state.maskTarget)
+    }
+
+    @Test
+    fun 未上报内容区时退回手势节点范围() {
+        val state = DropdownPanelDragSelectState()
+        state.hostBoundsInRoot = Rect(10f, 20f, 110f, 80f)
+
+        assertTrue(state.containsMenu(Offset(20f, 30f)))
+        assertFalse(state.containsMenu(Offset(5f, 30f)))
     }
 }

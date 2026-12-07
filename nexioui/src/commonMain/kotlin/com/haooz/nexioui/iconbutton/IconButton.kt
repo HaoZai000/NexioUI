@@ -66,6 +66,8 @@ private const val LIVE_ICON_BUTTON_GLASS_KEY = "NexioSoftGlassLiveIconButton"
  * @param buttonHeight 按钮边长。
  * @param backdropAlpha 玻璃层透明度，随页面滚动淡出时使用。
  * @param shadowAlpha 投影强度。
+ * @param contentAlpha 按钮本体（玻璃/高光/图标）透明度
+ * @param pressFrozen 为 true 时把按压放大/高光/位移冻结为静止态（绘制期读取），供 morph 截图拍静止按钮。
  * @param iconTint 图标颜色；未指定时按深浅色取 85% 黑 / 白。
  * @param containerColor 自定义容器色；未指定时按材质档计算。
  * @param performHapticFeedback 点击时是否触发触感。
@@ -87,6 +89,8 @@ fun IconButton(
     highlightRadiusScale: Float = 1f,
     backdropAlpha: Float = 1f,
     shadowAlpha: Float = 1f,
+    contentAlpha: Float = 1f,
+    pressFrozen: () -> Boolean = { false },
     iconTint: Color = Color.Unspecified,
     containerColor: Color = Color.Unspecified,
     performHapticFeedback: Boolean = true,
@@ -108,6 +112,8 @@ fun IconButton(
         highlightRadiusScale = highlightRadiusScale,
         backdropAlpha = backdropAlpha,
         shadowAlpha = shadowAlpha,
+        contentAlpha = contentAlpha,
+        pressFrozen = pressFrozen,
         containerColor = containerColor,
         performHapticFeedback = performHapticFeedback,
         enabled = enabled,
@@ -131,6 +137,8 @@ fun IconButton(
  * 图标需要做旋转、交叉淡入等动画时用这个重载；直接画在按钮外面会跟不上拖动拉伸。
  *
  * @param contentDescription 无障碍描述；挂在内容槽上，[content] 内部的图标不必重复设置。
+ * @param contentAlpha 按钮本体（玻璃/高光/图标）透明度；不影响外圈阴影
+ * @param pressFrozen 为 true 时把按压放大/高光/位移冻结为静止态（绘制期读取），供 morph 截图拍静止按钮。
  */
 @Composable
 fun IconButton(
@@ -143,6 +151,8 @@ fun IconButton(
     highlightRadiusScale: Float = 1f,
     backdropAlpha: Float = 1f,
     shadowAlpha: Float = 1f,
+    contentAlpha: Float = 1f,
+    pressFrozen: () -> Boolean = { false },
     containerColor: Color = Color.Unspecified,
     performHapticFeedback: Boolean = true,
     enabled: Boolean = true,
@@ -159,6 +169,7 @@ fun IconButton(
             animationScope = animationScope,
             isDark = { !isLightTheme },
             radiusScale = { highlightRadiusScale },
+            pressFrozen = pressFrozen,
         )
     }
     val resolvedContainerColor = when {
@@ -267,7 +278,7 @@ fun IconButton(
                     shadow = null,
                     shape = buttonShapeBlock,
                     effects = buttonEffects,
-                    layerBlock = { alpha = backdropAlpha },
+                    layerBlock = { alpha = backdropAlpha * contentAlpha },
                     // 无材质档不跑 shader，必须保留容器色，否则按钮会变成透空圆孔。
                     onDrawSurface = if (glassEffectsOn) null else buttonOnDrawSurface,
                 )
@@ -278,6 +289,7 @@ fun IconButton(
             modifier = Modifier
                 .size(buttonHeight)
                 .clip(ContinuousCapsule())
+                .graphicsLayer { alpha = contentAlpha }
                 .then(interactiveHighlight.modifier)
                 .then(if (enabled) interactiveHighlight.gestureModifier else Modifier)
                 .clickable(
@@ -304,6 +316,7 @@ fun IconButton(
         )
         Box(
             modifier = Modifier
+                .graphicsLayer { alpha = contentAlpha }
                 .zIndex(2f),
             contentAlignment = Alignment.Center,
         ) {

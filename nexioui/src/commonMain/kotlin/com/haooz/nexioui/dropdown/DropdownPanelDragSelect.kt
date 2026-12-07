@@ -376,7 +376,7 @@ class DropdownPanelDragSelectState(
     internal fun containsMenu(pointInRoot: Offset): Boolean {
         val submenu = submenuBoundsInRoot
         if (submenu != null) return submenu.contains(pointInRoot)
-        return contentBoundsInRoot?.contains(pointInRoot) == true
+        return (contentBoundsInRoot ?: hostBoundsInRoot)?.contains(pointInRoot) == true
     }
 
     private var lastAxisPosition = 0f

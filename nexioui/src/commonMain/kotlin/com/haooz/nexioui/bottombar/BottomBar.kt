@@ -1,9 +1,7 @@
 package com.haooz.nexioui.bottombar
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -83,7 +81,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 
 private const val LIVE_BOTTOM_BAR_PILL_GLASS_KEY = "NexioSoftGlassLiveBottomBarPill"
-private const val LIVE_BOTTOM_BAR_ACTION_GLASS_KEY = "NexioSoftGlassLiveBottomBarAction"
 
 /** 底栏中的一个页签。 */
 @Immutable
@@ -93,16 +90,8 @@ data class BottomBarItem(
     val contentDescription: String? = label,
 )
 
-/** 底栏右侧的圆形动作按钮。 */
-@Immutable
-data class BottomBarAction(
-    val icon: ImageVector,
-    val contentDescription: String,
-    val onClick: () -> Unit,
-)
-
 /**
- * 柔光玻璃底栏：左侧页签胶囊 + 右侧圆形动作按钮。两块玻璃独立不融合；胶囊层级更高（[zIndex] 1f），放大时不被圆钮覆盖。
+ * 柔光玻璃底栏：左侧页签胶囊。右侧圆钮由调用方单独叠 [IconButton]，不归本组件。
  * 手势由胶囊观察层统一处理：点按切换、拖动跟手、松手吸附最近页签。
  *
  * @param items 页签。
@@ -110,9 +99,7 @@ data class BottomBarAction(
  * @param onSelect 页签切换回调。
  * @param backdrop 底层玻璃采样。
  * @param modifier 外层修饰符。
- * @param height 底栏高度，也是右侧圆钮直径。
- * @param action 右侧圆钮；null 时只显示页签胶囊。
- * @param actionGap 胶囊与圆钮的间距。
+ * @param height 底栏高度。
  * @param tabWidthFraction 单个页签占可用宽度的比例。
  * @param iconSize 图标尺寸。
  * @param labelFontSize 标签字号。
@@ -125,8 +112,6 @@ fun BottomBar(
     backdrop: GlassBackdrop,
     modifier: Modifier = Modifier,
     height: Dp = BottomBarDefaults.Height,
-    action: BottomBarAction? = null,
-    actionGap: Dp = BottomBarDefaults.ActionGap,
     tabWidthFraction: Float = BottomBarDefaults.TabWidthFraction,
     iconSize: Dp = BottomBarDefaults.IconSize,
     labelFontSize: TextUnit = BottomBarDefaults.LabelFontSize,
@@ -164,21 +149,6 @@ fun BottomBar(
             }
         }
     }
-    val actionEffects: GlassEffectScope.() -> Unit = remember(glassBlur, glassEffectsOn, glassStyle) {
-        {
-            if (glassEffectsOn) {
-                blur(glassBlur.dp.toPx(), TileMode.Mirror)
-                padding = 0f
-                runtimeShaderEffect(
-                    key = LIVE_BOTTOM_BAR_ACTION_GLASS_KEY,
-                    shaderString = SOFT_GLASS_LIVE_SHADER,
-                    uniformShaderName = "content",
-                ) {
-                    applySoftGlass(style = glassStyle, width = size.width, height = size.height)
-                }
-            }
-        }
-    }
     val surface: DrawScope.() -> Unit = remember(containerColor) { { drawRect(containerColor) } }
 
     val pillHighlight = remember(animationScope) {
@@ -186,16 +156,6 @@ fun BottomBar(
             animationScope = animationScope,
             isDark = { !isLightTheme },
         )
-    }
-    val actionHighlight = if (action != null) {
-        remember(animationScope) {
-            InteractiveHighlight(
-                animationScope = animationScope,
-                isDark = { !isLightTheme },
-            )
-        }
-    } else {
-        null
     }
 
     BoxWithConstraints(
@@ -208,10 +168,7 @@ fun BottomBar(
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val itemCount = items.size
         val pillWidthDp = maxWidth * tabWidthFraction * itemCount
-        val trailingSize = if (action != null) height else 0.dp
-        val gapDp = if (action != null) actionGap else 0.dp
-        val groupWidth = pillWidthDp + gapDp + trailingSize
-        val startX = ((maxWidth - groupWidth) / 2).coerceAtLeast(0.dp)
+        val startX = ((maxWidth - pillWidthDp) / 2).coerceAtLeast(0.dp)
 
         val pillPx = with(us) { pillWidthDp.toPx() }
         val padPx = with(us) { 4.dp.toPx() }
@@ -347,71 +304,7 @@ fun BottomBar(
             }
         }
 
-        // 右侧圆形按钮：另一块独立玻璃，层级低于左侧胶囊。
-        if (action != null && actionHighlight != null) {
-            val interactionSource = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .offset(x = startX + pillWidthDp + gapDp)
-                    .size(height)
-                    .zIndex(0f)
-                    .graphicsLayer {
-                        clip = false
-                        val drag = computeDragTransform(
-                            width = size.width,
-                            height = size.height,
-                            fraction = 0f,
-                            pressProgress = actionHighlight.pressProgress,
-                            offset = actionHighlight.offset,
-                            density = this,
-                            stretchRatio = GlassDragStretchRatio,
-                            translationDamping = GlassDragTranslationDamping,
-                            pressScaleDp = 2f,
-                        )
-                        scaleX = drag.scaleX
-                        scaleY = drag.scaleY
-                        translationX = drag.translationX
-                        translationY = drag.translationY
-                    }
-                    .drawBackdrop(
-                        backdrop = backdrop,
-                        shape = capsuleShape,
-                        effects = actionEffects,
-                        onDrawSurface = if (glassEffectsOn) null else surface,
-                    )
-                    .then(actionHighlight.gestureModifier)
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                            action.onClick()
-                        },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .then(actionHighlight.modifier)
-                        .clip(ContinuousCapsule()),
-                )
-                Icon(
-                    imageVector = action.icon,
-                    contentDescription = action.contentDescription,
-                    modifier = Modifier.size(iconSize + 4.dp),
-                    tint = if (isLightTheme) {
-                        Color.Black.copy(alpha = 0.85f)
-                    } else {
-                        Color.White.copy(alpha = 0.85f)
-                    },
-                )
-            }
-        }
-
-        // 手势层只覆盖胶囊宽度，不抢右侧圆钮的点击。
+        // 手势层只覆盖胶囊宽度。
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)

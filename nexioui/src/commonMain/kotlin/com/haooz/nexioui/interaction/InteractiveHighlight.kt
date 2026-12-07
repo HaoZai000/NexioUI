@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
  * @param radiusScale 光斑半径倍率（绘制期读取）。
  * @param radiusBaseDp 光斑最终半径；null 时取 Slider 的固定 500px。
  * @param pressProgressOverride 由外部状态驱动按压进度；非 null 时忽略自身手势。
+ * @param pressFrozen 为 true 时把按压进度强制为 0（绘制期读取）；截图冻结本体用，避免快照拍到放大态。
  * @param isDark 当前是否深色（绘制期读取，可跟随主题变化），决定光强。
  */
 class InteractiveHighlight(
@@ -40,6 +41,7 @@ class InteractiveHighlight(
     val radiusScale: () -> Float = { 1f },
     val radiusBaseDp: Dp? = null,
     val pressProgressOverride: (() -> Float)? = null,
+    val pressFrozen: () -> Boolean = { false },
     val isDark: () -> Boolean = { false },
 ) {
 
@@ -100,8 +102,9 @@ class InteractiveHighlight(
         Animatable(Offset.Zero, Offset.VectorConverter, offsetVisibilityThreshold)
 
     private var startPosition = Offset.Zero
-    val pressProgress: Float get() = pressProgressAnimation.value
-    val offset: Offset get() = dragOffsetAnimation.value
+    val pressProgress: Float
+        get() = if (pressFrozen()) 0f else (pressProgressOverride?.invoke() ?: pressProgressAnimation.value)
+    val offset: Offset get() = if (pressFrozen()) Offset.Zero else dragOffsetAnimation.value
 
     private suspend fun playPress() {
         releasing = false
@@ -119,7 +122,7 @@ class InteractiveHighlight(
      */
     fun drawHighlight(scope: DrawScope) {
         with(scope) {
-            val progress = pressProgressOverride?.invoke() ?: pressProgressAnimation.value
+            val progress = if (pressFrozen()) 0f else (pressProgressOverride?.invoke() ?: pressProgressAnimation.value)
             if (progress <= 0f) {
                 releasing = false
                 return

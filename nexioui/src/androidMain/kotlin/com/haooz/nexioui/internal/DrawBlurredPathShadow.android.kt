@@ -14,10 +14,14 @@ actual fun DrawScope.drawBlurredPathShadow(
     path: Path,
     color: Color,
     blurRadius: Float,
+    outer: Boolean,
 ) {
     val paint = Paint().apply {
         this.color = color.toArgb()
-        maskFilter = BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL)
+        maskFilter = BlurMaskFilter(
+            blurRadius,
+            if (outer) BlurMaskFilter.Blur.OUTER else BlurMaskFilter.Blur.NORMAL,
+        )
     }
     drawIntoCanvas { canvas ->
         canvas.nativeCanvas.drawPath(path.asAndroidPath(), paint)

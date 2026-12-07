@@ -14,10 +14,14 @@ actual fun DrawScope.drawBlurredPathShadow(
     path: Path,
     color: Color,
     blurRadius: Float,
+    outer: Boolean,
 ) {
     val paint = SkiaPaint().apply {
         this.color = color.toArgb()
-        maskFilter = MaskFilter.makeBlur(FilterBlurMode.NORMAL, blurRadius)
+        maskFilter = MaskFilter.makeBlur(
+            if (outer) FilterBlurMode.OUTER else FilterBlurMode.NORMAL,
+            blurRadius,
+        )
     }
     drawContext.canvas.skiaCanvas.drawPath(path.asSkiaPath(), paint)
 }

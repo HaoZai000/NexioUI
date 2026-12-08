@@ -558,14 +558,14 @@ fun MorphDropdownMenu(
     val firstLevelBackdrop = rememberLayerBackdrop()
     val submenuBackdrop = rememberCombinedBackdrop(backdrop, firstLevelBackdrop)
 
-    // 唯一手势挂在同时包住一级面板与二级面板的祖先节点上
+    val collapsed = !show && f <= 0.001f
     Box(
-        modifier = modifier
+        modifier = Modifier
             .padding(MorphDropdownShadowPadding)
+            .then(if (collapsed) Modifier else modifier)
             .then(
                 when {
-                    // 纯面板模式完全收起时，这块透明壳与外部触发器重合，仍挂手势会吃掉点击。
-                    triggerIcon == null && !show && f <= 0.001f -> Modifier
+                    collapsed -> Modifier
                     else -> Modifier.dropdownPanelDragSelect(
                         state = dragSelectState,
                         fraction = { fraction.value },
@@ -575,7 +575,7 @@ fun MorphDropdownMenu(
             )
     ) {
         Box(
-            modifier = Modifier
+            modifier = (if (collapsed) modifier else Modifier)
                 // 向上展开贴外层底边：高度增长全部向上
                 .align(if (expandUpward) Alignment.BottomEnd else Alignment.TopEnd)
                 .graphicsLayer {
@@ -927,7 +927,7 @@ fun MorphDropdownMenuItem(
 
     val expandSubmenu: (Boolean) -> Unit = { byHover ->
         if (children != null && submenu != null && (!byHover || !expanded)) {
-            val anchor = (rowMetrics[0] - (dragSelect?.panelTopInRoot ?: 0f)).coerceAtLeast(0f)
+            val anchor = rowMetrics[0].coerceAtLeast(0f)
             submenu.expand(
                 key = key,
                 anchorTopPx = anchor,
@@ -983,9 +983,11 @@ fun MorphDropdownMenuItem(
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
             .clip(ContinuousRoundedRectangle(17.dp))
-            .onGloballyPositioned {
-                rowMetrics[0] = it.boundsInRoot().top
-                rowMetrics[1] = it.size.height.toFloat()
+            .onGloballyPositioned { coordinates ->
+                rowMetrics[0] = dragSelect?.panelCoordinates
+                    ?.localPositionOf(coordinates, Offset.Zero)?.y
+                    ?: (coordinates.boundsInRoot().top - (dragSelect?.panelTopInRoot ?: 0f))
+                rowMetrics[1] = coordinates.size.height.toFloat()
             }
             .graphicsLayer {
                 // 只隐掉被点击展开的那一行；其余行保持原样，不随二级面板覆盖而消失。

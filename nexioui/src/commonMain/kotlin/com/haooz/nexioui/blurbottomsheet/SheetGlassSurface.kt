@@ -74,6 +74,8 @@ internal fun Modifier.sheetGlassLayer(
             }
         }
     }
+    // 面板可以伸出屏幕底部：屏幕外那一圈的采样由 LayerBackdrop 自己补齐，
+    // 这里不用再传有效区域。
     return drawBackdrop(
         backdrop = requireNotNull(backdrop),
         shadow = null,

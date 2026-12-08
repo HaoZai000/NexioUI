@@ -212,6 +212,7 @@ private fun BlurBottomSheetContent(
     val backState = rememberBlurBottomSheetBackState()
     val backProgress = remember { Animatable(0f) }
     val detentState = remember { BlurBottomSheetDetentState() }
+    detentState.alwaysExpanded = isAlwaysExpanded
     val isDetentExpanded by remember(detentState) {
         derivedStateOf { detentState.expansionFraction > 0.001f }
     }

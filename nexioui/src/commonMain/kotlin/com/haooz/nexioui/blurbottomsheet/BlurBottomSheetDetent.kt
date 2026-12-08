@@ -30,13 +30,17 @@ internal fun resolveBlurBottomSheetDetent(
     velocityY: Float,
     velocityThresholdPx: Float,
     dismissThresholdPx: Float,
+    /** 打开即全屏：只有「满高 + 下拉关闭」两态*/
+    alwaysExpanded: Boolean = false,
 ): BlurBottomSheetDetent {
     if (dismissOffsetPx > dismissThresholdPx) return BlurBottomSheetDetent.DISMISS
     if (expansionFraction <= 0.001f && velocityY > velocityThresholdPx) {
         return BlurBottomSheetDetent.DISMISS
     }
     if (velocityY < -velocityThresholdPx) return BlurBottomSheetDetent.EXPANDED
-    if (velocityY > velocityThresholdPx) return BlurBottomSheetDetent.CONTENT
+    if (velocityY > velocityThresholdPx) {
+        return if (alwaysExpanded) BlurBottomSheetDetent.DISMISS else BlurBottomSheetDetent.CONTENT
+    }
     return if (expansionFraction >= 0.5f) {
         BlurBottomSheetDetent.EXPANDED
     } else {
@@ -54,6 +58,7 @@ val LocalBlurBottomSheetContentExpanded = compositionLocalOf { false }
  */
 @Stable
 class BlurBottomSheetDetentState {
+    var alwaysExpanded: Boolean = false
     private val dragExpansion = mutableFloatStateOf(0f)
     private val settleExpansion = Animatable(0f)
     private val dragDismissOffset = mutableFloatStateOf(0f)
@@ -111,7 +116,11 @@ class BlurBottomSheetDetentState {
     }
 
     fun updateExpansionRange(maxHeightPx: Int) {
-        expansionRangePx = (maxHeightPx - naturalHeightPx.intValue).coerceAtLeast(0)
+        expansionRangePx = if (alwaysExpanded) {
+            0
+        } else {
+            (maxHeightPx - naturalHeightPx.intValue).coerceAtLeast(0)
+        }
     }
 
     suspend fun reset() {
@@ -175,6 +184,7 @@ class BlurBottomSheetDetentState {
             velocityY = velocityY,
             velocityThresholdPx = velocityThresholdPx,
             dismissThresholdPx = dismissThresholdPx,
+            alwaysExpanded = alwaysExpanded,
         )
         if (target == BlurBottomSheetDetent.DISMISS) {
             onDismiss()
@@ -226,7 +236,11 @@ fun Modifier.blurBottomSheetDetentHeight(
     val natural = naturalPlaceable.height
     val fraction = state.expansionFraction
     val isContentStretched = fraction > 0.001f && natural >= maxHeight
-    if (!isContentStretched) state.reportNaturalHeight(natural)
+    if (state.alwaysExpanded) {
+        state.reportNaturalHeight(maxHeight)
+    } else if (!isContentStretched) {
+        state.reportNaturalHeight(natural)
+    }
     state.updateExpansionRange(maxHeight)
 
     val collapsed = state.displayCollapsedHeightPx.let {

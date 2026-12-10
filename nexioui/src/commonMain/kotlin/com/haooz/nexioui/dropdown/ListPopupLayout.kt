@@ -71,6 +71,7 @@ import com.haooz.nexioui.internal.drawBlurredPathShadow
 import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.navigationback.LocalNexioPredictiveBackEnabled
 import com.haooz.nexioui.navigationback.rememberNavigationBack
+import com.haooz.nexioui.overlaydialog.LocalNexioDialogInnerStates
 import com.haooz.nexioui.overlaydialog.LocalNexioDialogStates
 import com.haooz.nexioui.overlaydialog.LocalNexioRootDialogStates
 import com.haooz.nexioui.overlaydialog.NexioDialogEntry
@@ -341,12 +342,14 @@ internal fun DropdownPopupLayout(
 
     if (!show && !internalVisible.value) return
 
-    // 弹层列表：与对话框同一份；renderInRootScaffold 时挂到最外层 Scaffold。
-    val states = if (renderInRootScaffold) {
-        LocalNexioRootDialogStates.current ?: LocalNexioDialogStates.current
-    } else {
-        LocalNexioDialogStates.current
-    } ?: return
+    // 弹层列表：优先挂到当前对话框自己的弹层（窗内下拉必须画在面板之上），
+    // 其次是最外层 / 当前 Scaffold 的弹层宿主。
+    val states = LocalNexioDialogInnerStates.current
+        ?: if (renderInRootScaffold) {
+            LocalNexioRootDialogStates.current ?: LocalNexioDialogStates.current
+        } else {
+            LocalNexioDialogStates.current
+        } ?: return
 
     val entry = remember { NexioDialogEntry() }
     SideEffect {
@@ -437,12 +440,24 @@ private fun DropdownPopupOverlay(
         )
     }
     var hostPositionInWindow by remember { mutableStateOf(Offset.Zero) }
+    val hapticFeedback = LocalHapticFeedback.current
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { hostPositionInWindow = it.positionInWindow() }
             .pointerInput(Unit) { detectTapGestures { currentOnScrimClick() } }
+            .then(
+                if (dragSelectState != null) {
+                    Modifier.dropdownPanelDragSelect(
+                        state = dragSelectState,
+                        fraction = { fractionProgress() },
+                        hapticFeedback = hapticFeedback,
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(
                     constraints.copy(minWidth = 0, minHeight = 0),
@@ -604,17 +619,6 @@ private fun DropdownPopupPanel(
     SubcomposeLayout(
         modifier = Modifier
             .padding(PopupShadowPadding)
-            .then(
-                if (dragSelectState != null) {
-                    Modifier.dropdownPanelDragSelect(
-                        state = dragSelectState,
-                        fraction = { fractionProgress() },
-                        hapticFeedback = LocalHapticFeedback.current,
-                    )
-                } else {
-                    Modifier
-                }
-            )
             .then(
                 if (panelInteractive) {
                     Modifier.dropdownPanelDragTransform(

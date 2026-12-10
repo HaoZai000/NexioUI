@@ -28,6 +28,28 @@ internal val LocalNexioDialogStates = staticCompositionLocalOf<SnapshotStateList
 internal val LocalNexioRootDialogStates = staticCompositionLocalOf<SnapshotStateList<NexioDialogEntry>?> { null }
 
 /**
+ * 单个对话框自己的弹层列表。
+ * 由对话框自己在面板之后再画一遍 —— 不依赖宿主 Scaffold
+ */
+internal val LocalNexioDialogInnerStates = staticCompositionLocalOf<SnapshotStateList<NexioDialogEntry>?> { null }
+
+/**
+ * 当前对话框面板内容的采样层。
+ */
+val LocalNexioDialogContentBackdrop = androidx.compose.runtime.compositionLocalOf<com.haooz.softglass.backdrop.GlassBackdrop?> { null }
+
+/** 对话框内的弹层宿主：空列表时不占位、不吃点击。 */
+@Composable
+internal fun NexioDialogInnerHost(states: SnapshotStateList<NexioDialogEntry>) {
+    if (states.isEmpty()) return
+    Box(modifier = Modifier.fillMaxSize()) {
+        states.forEach { entry ->
+            key(entry) { entry.content() }
+        }
+    }
+}
+
+/**
  * 弹层宿主：由 [com.haooz.nexioui.scaffold.Scaffold] 的 `popupHost` 槽调用。
  *
  * 必须放在 Scaffold 内、且由 Scaffold 在底栏之后绘制 —— 底部弹窗 / 对话框要盖住底栏，

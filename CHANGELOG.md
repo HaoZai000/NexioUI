@@ -2,6 +2,25 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.1.7] - 2026-12-10
+
+### 新增
+
+- `NumberPicker` 支持横向滚轮（`NumberPickerOrientation`）：横向与竖向共用同一套惯性、吸附与中心淡出，默认竖向时行为不变。
+- `DateRangeCalendar` 新增 `showHeader` 与 `contentPadding`：嵌在卡片里时可收起月份标题行与翻月箭头，四周留白交给调用方。
+- `MorphTransition` 新增 `circleHold`：先按进度把圆角收成圆形再过渡到屏幕圆角，预测返回松手时角部不再瞬间变方。
+- 对话框新增 `LocalNexioDialogContentBackdrop`：面板内容单独录一层采样，窗内玻璃控件可同时吃到背后页面与面板内容。
+- 对话框新增窗内弹层宿主（`NexioDialogInnerHost` / `LocalNexioDialogInnerStates`）：窗内下拉画在面板之上，不再依赖宿主 Scaffold。
+
+### 调整
+
+- 对话框内容换档（例如切换参数选择器）导致面板高度变化时，改为按弹簧收敛，收敛期间按动画高度重测内容，圆角与玻璃跟着一起长缩，不再跳变。
+
+### 修复
+
+- 下拉弹层翻到锚点上方时，二级菜单里向上伸出的选项点不动：唯一手势从面板画布改挂到铺满窗口的弹层宿主，越界按下不再被判为未命中（补上翻 / 下翻两个方向的回归测试）。
+- 对话框内的下拉菜单挂到了最外层 Scaffold 的弹层宿主，被子面板遮住或落点错位：改为优先挂当前对话框自己的弹层。
+
 ## [0.1.6] - 2026-12-08
 
 ### 修复

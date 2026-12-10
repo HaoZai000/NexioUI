@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.nexioui.text.NexioText
@@ -83,6 +84,10 @@ fun DateRangeCalendar(
     yearRange: IntRange = 1970..2100,
     initialMonth: LocalDate? = null,
     strings: CalendarStrings = CalendarStrings.Default,
+    /** false 时隐藏标题行（月份名与左右翻月箭头），只要日期格。 */
+    showHeader: Boolean = true,
+    /** 日历四周内边距；嵌在别的卡片里时可以调小，避免与下方按钮叠出大缝。 */
+    contentPadding: Dp = DateRangeCalendarDefaults.ContentPadding,
 ) {
     val scheme = NexioTheme.colorScheme
     val anchor = initialMonth ?: selectedStart ?: selectedEnd
@@ -125,6 +130,8 @@ fun DateRangeCalendar(
     }
 
     CalendarFrame(
+        showHeader = showHeader,
+        contentPadding = contentPadding,
         year = viewYear,
         month = viewMonth,
         strings = strings,
@@ -353,38 +360,42 @@ private fun CalendarFrame(
     strings: CalendarStrings,
     onShiftMonth: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    showHeader: Boolean = true,
+    contentPadding: Dp = DateRangeCalendarDefaults.ContentPadding,
     footer: @Composable () -> Unit = {},
     monthContent: @Composable (year: Int, month: Int) -> Unit,
 ) {
     Column(
-        modifier = modifier.padding(DateRangeCalendarDefaults.ContentPadding),
+        modifier = modifier.padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(DateRangeCalendarDefaults.HeaderHeight),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            MonthNavButton(
-                imageVector = DateRangeCalendarDefaults.ChevronBackward,
-                contentDescription = strings.previousMonthContentDescription,
-                onClick = { onShiftMonth(-1) },
-            )
-            NexioText(
-                text = strings.monthTitle(year, month),
-                modifier = Modifier.weight(1f),
-                style = NexioTheme.textStyles.main,
-                textAlign = TextAlign.Center,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = NexioTheme.colorScheme.onSurface,
-            )
-            MonthNavButton(
-                imageVector = DateRangeCalendarDefaults.ChevronForward,
-                contentDescription = strings.nextMonthContentDescription,
-                onClick = { onShiftMonth(1) },
-            )
+        if (showHeader) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(DateRangeCalendarDefaults.HeaderHeight),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MonthNavButton(
+                    imageVector = DateRangeCalendarDefaults.ChevronBackward,
+                    contentDescription = strings.previousMonthContentDescription,
+                    onClick = { onShiftMonth(-1) },
+                )
+                NexioText(
+                    text = strings.monthTitle(year, month),
+                    modifier = Modifier.weight(1f),
+                    style = NexioTheme.textStyles.main,
+                    textAlign = TextAlign.Center,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = NexioTheme.colorScheme.onSurface,
+                )
+                MonthNavButton(
+                    imageVector = DateRangeCalendarDefaults.ChevronForward,
+                    contentDescription = strings.nextMonthContentDescription,
+                    onClick = { onShiftMonth(1) },
+                )
+            }
         }
 
         // 翻月整块平移：日期格（连同星期头）一起滑走/滑入，标题不跟着抖

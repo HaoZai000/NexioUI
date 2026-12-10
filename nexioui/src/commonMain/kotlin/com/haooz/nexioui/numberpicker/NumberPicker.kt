@@ -40,8 +40,11 @@ import com.haooz.nexioui.theme.NexioTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** 滚轮方向：竖向 / 横向。两者共用同一套惯性、吸附与淡出逻辑。 */
+enum class NumberPickerOrientation { Vertical, Horizontal }
+
 /**
- * 滚轮数字选择器：竖向滑动，选中项居中，越远离中心字越淡、越小。
+ * 滚轮数字选择器：竖向或横向滑动，选中项居中，越远离中心字越淡、越小。
  *
  * @param value 当前值；超出 [range] 时按边界处理。
  * @param onValueChange 选中值变化回调。
@@ -53,7 +56,8 @@ import kotlin.math.roundToInt
  * @param wrapAround 是否首尾循环。
  * @param colors 配色。
  * @param textStyle 文字样式。
- * @param itemHeight 单项高度。
+ * @param itemHeight 单项高度（横向模式下即单行高度）。
+ * @param orientation 滚轮方向，默认竖向。
  */
 @Composable
 fun NumberPicker(
@@ -68,6 +72,7 @@ fun NumberPicker(
     colors: NumberPickerColors = NumberPickerDefaults.colors(),
     textStyle: TextStyle = NexioTheme.textStyles.title1,
     itemHeight: Dp = NumberPickerDefaults.ItemHeight,
+    orientation: NumberPickerOrientation = NumberPickerOrientation.Vertical,
 ) {
     require(visibleItemCount % 2 == 1 && visibleItemCount >= 3) {
         "visibleItemCount must be odd and at least 3, but was $visibleItemCount"
@@ -90,7 +95,9 @@ fun NumberPicker(
     var dragDelta by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
     var isSettling by remember { mutableStateOf(false) }
-    var itemHeightPx by remember { mutableIntStateOf(0) }
+    // 单项占位（竖向=行高，横向=列宽）；0 表示还没测量到
+    var itemSlotPx by remember { mutableIntStateOf(0) }
+    val horizontal = orientation == NumberPickerOrientation.Horizontal
 
     val position by remember { derivedStateOf { base.value + dragDelta } }
 
@@ -140,8 +147,8 @@ fun NumberPicker(
     }
 
     val draggableState = rememberDraggableState { delta ->
-        if (itemHeightPx > 0) {
-            val raw = base.value + dragDelta - delta / itemHeightPx
+        if (itemSlotPx > 0) {
+            val raw = base.value + dragDelta - delta / itemSlotPx
             dragDelta = if (wrapAround) {
                 raw - base.value
             } else {
@@ -158,18 +165,25 @@ fun NumberPicker(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(itemHeight * visibleItemCount)
+            .then(
+                if (horizontal) Modifier.height(itemHeight)
+                else Modifier.height(itemHeight * visibleItemCount),
+            )
             .clipToBounds()
             .semantics {
                 contentDescription = "$displayValue, ${range.first} - ${range.last}"
             }
             .onSizeChanged { size ->
-                itemHeightPx = size.height / visibleItemCount
+                itemSlotPx = if (horizontal) {
+                    (size.width / visibleItemCount).coerceAtLeast(1)
+                } else {
+                    size.height / visibleItemCount
+                }
             }
             .then(
                 if (enabled) {
                     Modifier.draggable(
-                        orientation = Orientation.Vertical,
+                        orientation = if (horizontal) Orientation.Horizontal else Orientation.Vertical,
                         state = draggableState,
                         onDragStarted = {
                             isDragging = true
@@ -179,13 +193,13 @@ fun NumberPicker(
                         },
                         onDragStopped = { velocity ->
                             isDragging = false
-                            if (itemHeightPx > 0) {
+                            if (itemSlotPx > 0) {
                                 // 把拖拽位移并入动画基准
                                 val startPosition = base.value + dragDelta
                                 dragDelta = 0f
                                 base.snapTo(startPosition)
 
-                                val velocityInItems = -velocity / itemHeightPx
+                                val velocityInItems = -velocity / itemSlotPx
                                 val decay = exponentialDecay<Float>(
                                     frictionMultiplier = NumberPickerDefaults.FlingFrictionMultiplier,
                                     absVelocityThreshold = NumberPickerDefaults.FlingVelocityThreshold,
@@ -228,7 +242,7 @@ fun NumberPicker(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        if (itemHeightPx > 0) {
+        if (itemSlotPx > 0) {
             val currentPosition = position
             val roundedOffset = currentPosition.roundToInt()
             val centerItemOffset = currentPosition - roundedOffset
@@ -254,7 +268,7 @@ fun NumberPicker(
 
                 val alpha = (1f - normalizedDistance) * (1f - normalizedDistance * 0.5f)
                 val scale = 1f - 0.2f * normalizedDistance
-                val yOffset = distanceFromCenter * itemHeightPx
+                val slotOffset = distanceFromCenter * itemSlotPx
 
                 val textColor = Color(
                     red = lerp(selectedColor.red, unselectedColor.red, normalizedDistance),
@@ -270,7 +284,7 @@ fun NumberPicker(
                             this.alpha = alpha
                             scaleX = scale
                             scaleY = scale
-                            translationY = yOffset
+                            if (horizontal) translationX = slotOffset else translationY = slotOffset
                         },
                     style = resolvedTextStyle,
                     color = textColor,

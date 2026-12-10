@@ -712,7 +712,12 @@ fun MorphDropdownMenu(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .then(if (submenuMounted) Modifier.layerBackdrop(firstLevelBackdrop) else Modifier)
+                    // 二级展开期间一级面板逐帧在变，保持逐帧重录
+                    .then(
+                        if (submenuMounted) {
+                            Modifier.layerBackdrop(firstLevelBackdrop, alwaysRecord = true)
+                        } else Modifier
+                    )
                     .graphicsLayer(glassLayerBlock)
                     .clip(panelShape)
             ) {

@@ -665,7 +665,10 @@ private fun DropdownPopupPanel(
                         dragSelectState?.contentBoundsInRoot = bounds
                     }
                     .then(
-                        if (submenuSlotMounted) Modifier.layerBackdrop(firstLevelBackdrop) else Modifier,
+                        // 一级菜单在二级展开期间会跟着 submenuProgress 压暗，逐帧在变，保持逐帧重录
+                        if (submenuSlotMounted) {
+                            Modifier.layerBackdrop(firstLevelBackdrop, alwaysRecord = true)
+                        } else Modifier,
                     )
             ) {
                 if (dragSelectState != null) {

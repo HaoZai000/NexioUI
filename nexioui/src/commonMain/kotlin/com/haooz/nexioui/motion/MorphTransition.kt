@@ -89,6 +89,9 @@ const val MORPH_BACKGROUND_SCALE_EXIT_MILLIS = 520
 /** 「纵深」转场的背景压暗峰值：黑幕 alpha = 进度 × 它。 */
 const val MORPH_BACKGROUND_DIM = 0.5f
 
+/** 圆形保持段结束后，圆角到屏幕圆角的过渡终点进度。 */
+private const val CIRCLE_HOLD_RADIUS_END = 0.7f
+
 /** 按调用方速率换算时长：speed > 1 更快，非全屏的小面板用得上。 */
 private fun morphMillis(base: Int, speed: Float): Int =
     (base / speed.coerceAtLeast(0.1f)).roundToInt().coerceAtLeast(1)
@@ -106,6 +109,8 @@ data class MorphAnimState(
     val gesture: Float,
     /** 缩放锚点横向比例，0.5 为屏幕正中；直接喂给 `transformOrigin`。 */
     val anchorX: Float,
+    /** 圆形保持段阈值 */
+    val circleHold: Float = 0f,
 )
 
 /**
@@ -125,14 +130,21 @@ private class MorphClipShape(
         density: Density,
     ): Outline {
         val s = animState.value
-        // 预测返回松手时手势进度可能先归零、页面还没回到全屏：此时保持屏幕圆角，
-        // 等 scale 真正到 1 再收成直角，否则左下/右下会瞬间变方。
+        val circleRadiusPx = size.width / 2f * s.scale
+        val holdEnd = s.circleHold.coerceIn(0f, CIRCLE_HOLD_RADIUS_END)
         val radiusPx = when {
             s.gesture > 0f -> screenCornerRadiusPx
             s.progress >= 1f -> if (s.scale >= FULL_SCALE_EPSILON) {
                 ScreenCornerRadiiPx.Zero
             } else {
                 screenCornerRadiusPx
+            }
+            s.circleHold > 0f && s.progress <= s.circleHold ->
+                ScreenCornerRadiiPx.uniform(circleRadiusPx)
+            s.circleHold > 0f -> {
+                val span = (CIRCLE_HOLD_RADIUS_END - holdEnd).coerceAtLeast(0.001f)
+                val fraction = ((s.progress - s.circleHold) / span).coerceIn(0f, 1f)
+                screenCornerRadiusPx.interpolateFrom(circleRadiusPx, fraction)
             }
             s.progress <= 0.7f ->
                 screenCornerRadiusPx.interpolateFrom(
@@ -188,6 +200,8 @@ class MorphTransition internal constructor(
  * 上屏，再藏掉源卡、拍整页快照，最后置 true 放行动画，动画首帧就不会有空洞。
  * @param predictiveBackEnabled 预测性返回动画是否启用（绘制期读取）。
  * @param speed 时长速率倍率：1 为全屏页基准，大于 1 用于小面板等需要更快的场景。
+ * @param openCircleHold 展开时进度 ≤ 该值的这一段，形状保持为一个圆，0 表示不启用
+ * @param exitCircleHold 收起时进度 ≤ 该值的这一段同样保持为圆，0 表示不启用。
  */
 @Composable
 fun rememberMorphTransition(
@@ -206,6 +220,8 @@ fun rememberMorphTransition(
     autoStart: Boolean = true,
     predictiveBackEnabled: () -> Boolean = { true },
     speed: Float = 1f,
+    openCircleHold: Float = 0f,
+    exitCircleHold: Float = 0f,
 ): MorphTransition {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -237,6 +253,8 @@ fun rememberMorphTransition(
      * 避免混入顶部锚点补偿。
      */
     var closeFromGesture by remember { mutableStateOf(false) }
+    /** 正在收起：圆形保持段用收起阈值，而不是展开阈值。 */
+    var closingPhase by remember { mutableStateOf(false) }
     var gestureEdge by remember { mutableIntStateOf(EDGE_NONE) }
     val animatingState = remember { mutableStateOf(false) }
 
@@ -255,6 +273,8 @@ fun rememberMorphTransition(
     val screenWidthState = rememberUpdatedState(screenWidth)
     val screenHeightState = rememberUpdatedState(screenHeight)
     val embeddedState = rememberUpdatedState(embedded)
+    val openCircleHoldState = rememberUpdatedState(openCircleHold)
+    val exitCircleHoldState = rememberUpdatedState(exitCircleHold)
 
     /** 手势取消或返回被拦截：回弹全屏并平滑放开锚点。 */
     fun settleBack() {
@@ -283,6 +303,7 @@ fun rememberMorphTransition(
         if (animatingState.value) return
         animatingState.value = true
         isGestureActive = false
+        closingPhase = true
         closeFromGesture = gestureBackProgress.value > 0f
         currentOnBackStart()
         scope.launch {
@@ -358,6 +379,7 @@ fun rememberMorphTransition(
 
     LaunchedEffect(autoStart) {
         closeFromGesture = false
+        closingPhase = false
         if (embedded) {
             scaleProgress.snapTo(1f)
             animProgress.snapTo(1f)
@@ -365,11 +387,8 @@ fun rememberMorphTransition(
             return@LaunchedEffect
         }
         if (!hasCardBounds) return@LaunchedEffect
-        // 原生取消/保存在展开开始前就到达时，别再把它拉回全屏
         if (animatingState.value) return@LaunchedEffect
-        // 调用方还没放行：停在起点卡态，等它把源卡藏掉、快照拍好
         if (!autoStart) return@LaunchedEffect
-        // 等一帧让静态首帧完整上屏，再从下一帧开始播放
         withFrameNanos { }
         launch { scaleProgress.animateTo(1f, tween(openMillis, easing = OpenEase)) }
         launch { animProgress.animateTo(1f, tween(openMillis, easing = OpenEase)) }
@@ -377,8 +396,6 @@ fun rememberMorphTransition(
     }
 
     val animState = remember {
-        // 跟手位移的冻结值：松手后 backSwipeOffsetY 变 null，直接归零会瞬移。
-        // 普通 var 而非 state：在 derivedStateOf 里写 state 会自触发重算。
         var lastFollowYRaw = 0f
         derivedStateOf {
             val cardLeft = cardLeftState.value
@@ -402,14 +419,24 @@ fun rememberMorphTransition(
                 }
                 val snapAlpha = (1f - p * 3f).coerceIn(0f, 1f)
                 val contAlpha = ((p - 0.1f) / 0.5f).coerceIn(0f, 1f)
-                // coerceAtLeast 防止窄卡片时 scale 变负翻转
                 val cardRatio = cardWidth / screenWidth
                 val scale = (cardRatio + (1f - cardRatio) * scaleProgress.value).coerceAtLeast(0.05f)
 
+                val circleHold = (if (closingPhase) {
+                    exitCircleHoldState.value
+                } else {
+                    openCircleHoldState.value
+                }).coerceIn(0f, CIRCLE_HOLD_RADIUS_END)
+                val circleSide = screenWidth * scale
+                val visualHeight = when {
+                    circleHold <= 0f -> cardHeight + (screenHeight - cardHeight) * p
+                    p <= circleHold -> circleSide
+                    else -> circleSide + (screenHeight - circleSide) *
+                        ((p - circleHold) / (1f - circleHold)).coerceIn(0f, 1f)
+                }
+
                 val gesture = gestureBackProgress.value
                 val normalX = (cardLeft + cardWidth / 2f - screenWidth / 2f) * (1f - p)
-                // 手势期间不做平移，横向位移全由「固定锚点 + 缩放」产生；
-                // 提交时走「屏幕中心 → 卡片中心」的直线
                 val translationX = if (closeFromGesture) {
                     (cardLeft + cardWidth / 2f - screenWidth / 2f) * (1f - p)
                 } else {
@@ -420,12 +447,10 @@ fun rememberMorphTransition(
                 val cardCenterY = cardTop + cardHeight / 2f
                 val screenCenterY = screenHeight / 2f
                 val targetCenterY = cardCenterY + (screenCenterY - cardCenterY) * ty
-                val normalY = targetCenterY - screenHeight / 2f * (1f - scale) -
-                    (cardHeight + (screenHeight - cardHeight) * p) / 2f
-                // 手势起点位移：由 gestureScaleBase 反推，打开未播完时不会被拽到 0
+                val normalY = targetCenterY - screenHeight / 2f * (1f - scale) - visualHeight / 2f
                 val startScale = (cardRatio + (1f - cardRatio) * gestureScaleBase).coerceAtLeast(0.05f)
                 val normalYStart = targetCenterY - screenHeight / 2f * (1f - startScale) -
-                    (cardHeight + (screenHeight - cardHeight) * p) / 2f
+                    visualHeight / 2f
                 val lockedY = normalYStart * (1f - gesture)
 
                 val rawY = navigationBackState.backSwipeOffsetY()
@@ -453,12 +478,11 @@ fun rememberMorphTransition(
                 }
 
                 // 手势期间裁切跟随「当前展开高度 × 缩放」；松手过渡期按 gesture 插值衔接
-                val morphClipHeight = cardHeight + (screenHeight - cardHeight) * p
-                val predictiveClip = morphClipHeight * scale
+                val predictiveClip = visualHeight * scale
                 val rawClipBottom = if (isGestureActive) {
                     predictiveClip
                 } else {
-                    predictiveClip * gesture + morphClipHeight * (1f - gesture)
+                    predictiveClip * gesture + visualHeight * (1f - gesture)
                 }
 
                 MorphAnimState(
@@ -472,6 +496,7 @@ fun rememberMorphTransition(
                     progress = p,
                     gesture = gesture,
                     anchorX = anchorX,
+                    circleHold = circleHold,
                 )
             }
         }

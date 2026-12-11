@@ -42,6 +42,7 @@ actual fun rememberNavigationBack(): NavigationBackState = remember {
     NavigationBackState(
         isTransitioningBack = { false },
         backProgress = { null },
+        backProgressSmoothed = { null },
         // 没有手势源：不报边缘（2 = EDGE_NONE）
         backSwipeEdge = { 2 },
         backSwipeOffsetY = { null },

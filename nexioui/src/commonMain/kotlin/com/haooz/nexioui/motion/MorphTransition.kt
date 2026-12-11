@@ -36,6 +36,7 @@ import com.haooz.nexioui.window.toShape
 import kotlin.math.abs
 import kotlin.time.TimeSource
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -53,9 +54,6 @@ private const val PREDICTIVE_BACK_SCALE = 0.4f
 /** 预测返回缩放锚点的横向偏移比例，朝滑动来向的反面偏。 */
 private const val PREDICTIVE_ANCHOR_SHIFT = 1.0f
 
-/** HyperOS 返回手势进度上限 */
-private const val HYPER_OS_GESTURE_CAP = 0.5f
-
 /** 与 navigationevent 的 EDGE_* 取值一致。 */
 private const val EDGE_LEFT = 0
 private const val EDGE_RIGHT = 1
@@ -66,8 +64,6 @@ const val MORPH_OPEN_MILLIS = 580
 /** 展开时的位移时长（比缩放略快，卡片先到位）。 */
 const val MORPH_OPEN_TRANS_MILLIS = 520
 
-/** 页面收起时长（弹簧的标称收尾时长，宿主的淡出按它对时）。 */
-const val MORPH_EXIT_MILLIS = 520
 /** 收起时背景模糊的消退时长 */
 const val MORPH_EXIT_BLUR_MILLIS = 320
 /** 收起整段 spring 驱动 */
@@ -246,9 +242,6 @@ fun rememberMorphTransition(
     val gestureSettleMillis = morphMillis(MORPH_GESTURE_SETTLE_MILLIS, speed)
     val gestureReleaseMillis = morphMillis(MORPH_GESTURE_RELEASE_MILLIS, speed)
 
-    /** 手势进度上限，非 HyperOS 设备为 1。 */
-    val gestureCap = remember { if (currentPlatformIsHyperOs()) HYPER_OS_GESTURE_CAP else 1f }
-
     val initial = if (embedded) 1f else 0f
     val animProgress = remember { Animatable(initial) }
     val animTransY = remember { Animatable(initial) }
@@ -291,12 +284,14 @@ fun rememberMorphTransition(
     /** 手势取消或返回被拦截：回弹全屏并平滑放开锚点。 */
     fun settleBack() {
         isGestureActive = false
-        scope.launch {
+        // UNDISPATCHED：在松手那一帧的调用栈里就把动画挂上，不再多等一帧派发。
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             if (gestureBackProgress.value > 0f) {
+                val settle = tween<Float>(gestureSettleMillis)
                 coroutineScope {
-                    launch { scaleProgress.animateTo(1f, tween(gestureSettleMillis)) }
-                    launch { gestureBackProgress.animateTo(0f, tween(gestureSettleMillis)) }
-                    launch { centerLock.animateTo(0f, tween(gestureSettleMillis)) }
+                    launch { scaleProgress.animateTo(1f, settle) }
+                    launch { gestureBackProgress.animateTo(0f, settle) }
+                    launch { centerLock.animateTo(0f, settle) }
                 }
             } else {
                 centerLock.animateTo(0f, tween(gestureSettleMillis))
@@ -364,10 +359,11 @@ fun rememberMorphTransition(
 
     // 逐帧收集返回手势进度，单独协程避免手势期间反复重启 LaunchedEffect
     LaunchedEffect(Unit) {
-        // backProgress() 已内含「转场进行中且方向为后退」判定，非手势期间为 null
-        snapshotFlow { navigationBackState.backProgress() }
+        // 手势期只驱动视觉（缩放曲线 / 形变位移 / 裁切），松手后由 spring 收尾接管，
+        // 因此这里读平滑进度；整条转场的时间轴（导航层、时长折算）仍用原始进度。
+        snapshotFlow { navigationBackState.backProgressSmoothed() }
             .collect { raw ->
-                val progress = (raw ?: return@collect).coerceAtMost(gestureCap)
+                val progress = raw ?: return@collect
                 // 0 是松手后的收尾推送，不能 snap 掉进行中的回弹动画
                 if (progress <= 0f || embeddedState.value) return@collect
                 if (animatingState.value || !hasCardBounds) return@collect
@@ -383,11 +379,7 @@ fun rememberMorphTransition(
                 gestureBackProgress.snapTo(progress)
 
                 val width = screenWidthState.value
-                val cardRatio = if (width > 0f) {
-                    (cardWidthState.value / width).coerceIn(0f, 0.9f)
-                } else {
-                    0f
-                }
+                val cardRatio = if (width > 0f) cardWidthState.value / width else 0f
                 val targetSp = (PREDICTIVE_BACK_SCALE - cardRatio) / (1f - cardRatio)
                 scaleProgress.snapTo(gestureScaleBase + (targetSp - gestureScaleBase) * progress)
             }
@@ -440,7 +432,7 @@ fun rememberMorphTransition(
                 val sizeP = p + sizeK
                 val scaleRaw = cardRatio + (1f - cardRatio) * scaleProgress.value
                 val scale = (
-                    if (scaleRaw < cardRatio) {
+                    if (p < 0f && scaleRaw < cardRatio) {
                         cardRatio - (cardRatio - scaleRaw) * EXIT_OVERSHOOT_SHRINK_GAIN
                     } else {
                         scaleRaw
@@ -477,10 +469,6 @@ fun rememberMorphTransition(
                 val screenCenterY = screenHeight / 2f
                 val targetCenterY = cardCenterY + (screenCenterY - cardCenterY) * ty
                 val normalY = targetCenterY - screenHeight / 2f * (1f - scale) - visualHeight / 2f
-                val startScale = (cardRatio + (1f - cardRatio) * gestureScaleBase).coerceAtLeast(0.05f)
-                val normalYStart = targetCenterY - screenHeight / 2f * (1f - startScale) -
-                    visualHeight / 2f
-                val lockedY = normalYStart * (1f - gesture)
 
                 val rawY = navigationBackState.backSwipeOffsetY()
                 if (rawY != null) lastFollowYRaw = rawY
@@ -490,11 +478,10 @@ fun rememberMorphTransition(
                 val translationY = when {
                     isGestureActive -> followY
                     closeFromGesture -> (cardTop - screenHeight / 2f * (1f - cardRatio)) * (1f - p) + followY * p
-                    else -> normalY * (1f - gesture) * centerLockWeight + lockedY * centerLock.value +
-                        followY * gesture
+                    gesture > 0f -> followY
+                    else -> normalY * centerLockWeight
                 }
 
-                // 缩放锚点在手势首帧按 edge 定好，期间不变；松手后按时间轴回中心
                 val anchorShift = when (gestureEdge) {
                     EDGE_LEFT -> PREDICTIVE_ANCHOR_SHIFT
                     EDGE_RIGHT -> -PREDICTIVE_ANCHOR_SHIFT
@@ -503,7 +490,8 @@ fun rememberMorphTransition(
                 val anchorX = when {
                     isGestureActive -> 0.5f + anchorShift
                     closeFromGesture -> 0.5f + anchorShift * p
-                    else -> 0.5f + anchorShift * gesture
+                    gesture > 0f -> 0.5f + anchorShift
+                    else -> 0.5f
                 }
 
                 // 手势期间裁切跟随「当前展开高度 × 缩放」；松手过渡期按 gesture 插值衔接

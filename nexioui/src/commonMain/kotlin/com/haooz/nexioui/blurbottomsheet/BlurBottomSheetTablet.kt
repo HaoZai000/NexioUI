@@ -66,6 +66,7 @@ import com.haooz.softglass.backdrop.backdrops.rememberCanvasBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -230,7 +231,7 @@ private fun BlurBottomSheetTabletContent(
     backState.handler(
         enabled = show,
         onBackCancelled = {
-            coroutineScope.launch {
+            coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 backProgress.animateTo(0f, animationSpec = tween(150))
             }
         },

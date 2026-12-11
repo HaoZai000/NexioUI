@@ -39,12 +39,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
-import androidx.navigationevent.compose.NavigationBackHandler
-import androidx.navigationevent.compose.NavigationEventState
-import androidx.navigationevent.compose.rememberNavigationEventState
+import com.haooz.nexioui.navigationback.NavigationBackState
+import com.haooz.nexioui.navigationback.rememberNavigationBack
 import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
 import com.haooz.nexioui.scrolledge.ScrollEdgeState
 import com.haooz.nexioui.text.NexioText
@@ -229,20 +226,11 @@ internal fun rememberSheetTopBarMaterial(edge: ScrollEdgeState): SheetTopBarMate
 
 /** 返回手势状态；宿主未提供返回分发器时只保留点击外部关闭。 */
 internal class BlurBottomSheetBackState(
-    private val state: NavigationEventState<out NavigationEventInfo>?,
+    private val state: NavigationBackState?,
 ) {
 
-    /** 手势进度 0f→1f；非手势期间为 null。 */
-    fun backProgress(): Float? {
-        val transition = state?.transitionState ?: return null
-        return if (transition is NavigationEventTransitionState.InProgress &&
-            transition.direction == NavigationEventTransitionState.TRANSITIONING_BACK
-        ) {
-            transition.latestEvent.progress
-        } else {
-            null
-        }
-    }
+    /** 手势进度 0f→1f（手指水平位移 / 屏宽）；非手势期间为 null。 */
+    fun backProgress(): Float? = state?.backProgressSmoothed()
 
     @Composable
     fun handler(
@@ -250,25 +238,22 @@ internal class BlurBottomSheetBackState(
         onBackCompleted: () -> Unit,
         onBackCancelled: () -> Unit,
     ) {
-        val current = state ?: return
-        NavigationBackHandler(
-            state = current,
-            isBackEnabled = enabled,
-            onBackCancelled = onBackCancelled,
+        state?.handler(
+            enabled = enabled,
             onBackCompleted = onBackCompleted,
+            onBackCancelled = onBackCancelled,
         )
     }
 }
 
 @Composable
 internal fun rememberBlurBottomSheetBackState(): BlurBottomSheetBackState {
-    val owner = LocalNavigationEventDispatcherOwner.current
-    return if (owner != null) {
-        val navState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
-        remember(navState) { BlurBottomSheetBackState(navState) }
-    } else {
-        remember { BlurBottomSheetBackState(null) }
+    // 弹层跑在没有返回分发器的窗口（独立窗口 / 预览）时不注册，只保留点击外部关闭。
+    if (LocalNavigationEventDispatcherOwner.current == null) {
+        return remember { BlurBottomSheetBackState(null) }
     }
+    val state = rememberNavigationBack()
+    return remember(state) { BlurBottomSheetBackState(state) }
 }
 
 /** 顶部拖拽把手：按下放大，拖动时回传位移与松手速度。 */

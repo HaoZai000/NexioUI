@@ -482,7 +482,7 @@ fun MorphDropdownMenu(
     val predictiveBackEnabled by rememberUpdatedState(LocalNexioPredictiveBackEnabled.current)
     // 逐帧收手势进度：菜单缩回锚点。
     LaunchedEffect(Unit) {
-        snapshotFlow { navBackState.backProgress() }
+        snapshotFlow { navBackState.backProgressSmoothed() }
             .collect { progress ->
                 if (progress != null && predictiveBackEnabled) {
                     val p = progress.coerceIn(0f, 1f)

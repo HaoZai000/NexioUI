@@ -93,6 +93,7 @@ import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 // 进场：尺寸 spring 0.77/220，锚点迁移 spring 0.77/420。
@@ -293,7 +294,7 @@ internal fun DropdownPopupLayout(
             }
         },
         onBackCancelled = {
-            backScope.launch {
+            backScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 if (backDismiss.value > 0f) {
                     // 取消：同一乘子退回 0，恢复展开态。
                     backDismiss.animateTo(0f, BackCancelAnimSpec)
@@ -303,7 +304,7 @@ internal fun DropdownPopupLayout(
     )
     // 预测性手势进度直接作为收起乘子。
     LaunchedEffect(Unit) {
-        snapshotFlow { navBackState.backProgress() }.collect { progress ->
+        snapshotFlow { navBackState.backProgressSmoothed() }.collect { progress ->
             if (progress != null && predictiveBackEnabled) {
                 backDismiss.snapTo(progress.coerceIn(0f, 1f))
             }

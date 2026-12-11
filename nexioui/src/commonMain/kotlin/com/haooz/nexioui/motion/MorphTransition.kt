@@ -413,7 +413,6 @@ fun rememberMorphTransition(
             val screenWidth = screenWidthState.value
             val screenHeight = screenHeightState.value
             val embedded = embeddedState.value
-            val centerLockWeight = 1f - centerLock.value
 
             if (!(cardWidth > 0f && cardHeight > 0f && screenWidth > 0f)) {
                 MorphAnimState(0f, 0f, 1f, 0f, 0f, 1f, screenHeight, 1f, 0f, 0.5f)
@@ -468,18 +467,18 @@ fun rememberMorphTransition(
                 val cardCenterY = cardTop + cardHeight / 2f
                 val screenCenterY = screenHeight / 2f
                 val targetCenterY = cardCenterY + (screenCenterY - cardCenterY) * ty
-                val normalY = targetCenterY - screenHeight / 2f * (1f - scale) - visualHeight / 2f
+                val commitBias = if (closeFromGesture) p * (1f - scale) * visualHeight / 2f else 0f
+                val normalY = targetCenterY - screenHeight / 2f * (1f - scale) - visualHeight / 2f + commitBias
 
                 val rawY = navigationBackState.backSwipeOffsetY()
                 if (rawY != null) lastFollowYRaw = rawY
                 val followRange = screenHeight * 0.25f
                 val damping = 0.65f * gesture
                 val followY = lastFollowYRaw * damping / (1f + abs(lastFollowYRaw) / (followRange * 6.5f))
-                val translationY = when {
-                    isGestureActive -> followY
-                    closeFromGesture -> (cardTop - screenHeight / 2f * (1f - cardRatio)) * (1f - p) + followY * p
-                    gesture > 0f -> followY
-                    else -> normalY * centerLockWeight
+                val translationY = if (gesture > 0f && !closeFromGesture) {
+                    followY
+                } else {
+                    normalY
                 }
 
                 val anchorShift = when (gestureEdge) {

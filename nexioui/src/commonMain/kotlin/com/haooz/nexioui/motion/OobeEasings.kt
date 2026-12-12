@@ -1,10 +1,5 @@
 /*
- * 页面转场共用的缓动与时序常量（HyperOS 开机引导动效口径）。
- *
- * Animation timings are derived from HyperCeiler provision at commit
- * 7266aaa0d698ad10795381c5bf23651c2e1719d0.
- * Copyright (C) 2023-2026 HyperCeiler Contributions
- * SPDX-License-Identifier: AGPL-3.0-only
+ * 页面转场共用的缓动与时序常量
  */
 package com.haooz.nexioui.motion
 

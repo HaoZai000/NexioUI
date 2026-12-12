@@ -83,17 +83,6 @@ actual fun rememberNavigationBack(): NavigationBackState {
                 }
             },
             // 水平跟手：touchX − 首帧 touchX，语义与垂直对称。
-            backSwipeOffsetX = {
-                val event = gestureEvent(navigationEventState)
-                if (event == null) {
-                    gestureStartX[0] = Float.NaN
-                    swipeXSmoother.reset()
-                    null
-                } else {
-                    val travel = fingerTravelX(event, gestureStartX)
-                    if (travel == null) null else swipeXSmoother.of(travel)
-                }
-            },
             onHandler = {
                 NavigationBackHandler(
                     state = navigationEventState,

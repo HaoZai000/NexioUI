@@ -2,7 +2,6 @@
 
 package com.haooz.nexioui.navigationback
 
-import kotlin.math.abs
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 
@@ -35,8 +34,6 @@ class NavigationBackState(
     val backSwipeEdge: () -> Int,
     /** 手势开始至今的垂直触摸位移（px）；非手势 / 返回键 / 无数据时为 null。 */
     val backSwipeOffsetY: () -> Float?,
-    /** 手势开始至今的水平触摸位移（px）；语义与 [backSwipeOffsetY] 对称。 */
-    val backSwipeOffsetX: () -> Float?,
     private val onHandler: @Composable BackHandlerScope.() -> Unit,
 ) {
     /**
@@ -85,7 +82,7 @@ fun NavigationBackHandlerFor(
 }
 
 /** 手势数值的一阶低通系数：越大越跟手，越小越平滑 */
-const val SWIPE_SMOOTH_ALPHA = 0.2f
+const val SWIPE_SMOOTH_ALPHA = 0.24f
 
 /** 一阶低通：纯粹按系数趋近目标 */
 internal fun smoothSignal(prev: Float, next: Float, alpha: Float = SWIPE_SMOOTH_ALPHA): Float {

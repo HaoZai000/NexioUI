@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import com.haooz.nexioui.motion.resumeTweenBack
+import com.haooz.nexioui.motion.resumeTween
 import com.haooz.nexioui.material.NexioGlassStyle
 import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.navigationback.NavigationBackState
@@ -86,6 +88,13 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+
+/** 进场弹簧：大屏更弹一点；遮罩统一减速曲线。取消回位复用同一组曲线。 */
+private val DialogEnterLargeSpec =
+    spring<Float>(dampingRatio = 0.9f, stiffness = 380f, visibilityThreshold = 0.0001f)
+private val DialogEnterCompactSpec =
+    spring<Float>(dampingRatio = 0.88f, stiffness = 450f, visibilityThreshold = 0.0001f)
+private val DialogDimEasing = DecelerateEasing(1.5f)
 
 /** 对话框面板的柔光 shader 缓存键。 */
 private const val DIALOG_GLASS_KEY = "NexioSoftGlassLiveDialog"
@@ -172,15 +181,16 @@ internal fun DialogContentLayout(
         if (show) {
             internalVisible.value = true
             if (enableWindowDim) {
-                launch { dimProgress.animateTo(1f, tween(300, easing = DecelerateEasing(1.5f))) }
+                launch {
+                    dimProgress.animateTo(
+                        1f,
+                        resumeTween(dimProgress.value, 300, DialogDimEasing),
+                    )
+                }
             }
             animationProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = if (largeAtStart) {
-                    spring(dampingRatio = 0.9f, stiffness = 380f, visibilityThreshold = 0.0001f)
-                } else {
-                    spring(dampingRatio = 0.88f, stiffness = 450f, visibilityThreshold = 0.0001f)
-                },
+                animationSpec = if (largeAtStart) DialogEnterLargeSpec else DialogEnterCompactSpec,
             )
         } else {
             if (!internalVisible.value) return@LaunchedEffect
@@ -188,11 +198,16 @@ internal fun DialogContentLayout(
                 keyboardController?.hide()
             }
             if (enableWindowDim) {
-                launch { dimProgress.animateTo(0f, tween(250, easing = DecelerateEasing(1.5f))) }
+                launch {
+                    dimProgress.animateTo(
+                        0f,
+                        resumeTweenBack(dimProgress.value, 250, DialogDimEasing),
+                    )
+                }
             }
             animationProgress.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 260, easing = DecelerateEasing(1.5f)),
+                animationSpec = resumeTweenBack(animationProgress.value, 260, DialogDimEasing),
             )
             dimProgress.snapTo(0f)
             internalVisible.value = false
@@ -214,12 +229,20 @@ internal fun DialogContentLayout(
         { currentOnDismissRequest?.invoke() }
     }
 
-    val resetGesture: suspend () -> Unit = remember {
+    // 取消：面板按进场那一条弹簧长回展开态，遮罩按它自己的进场曲线补齐剩余段。
+    val resetGesture: suspend () -> Unit = remember(isLargeScreen) {
         {
-            backProgress.animateTo(0f, animationSpec = tween(durationMillis = 150))
-            animate(dimAlpha.floatValue, 1f, animationSpec = tween(durationMillis = 150)) { value, _ ->
-                dimAlpha.floatValue = value
+            coroutineScope.launch {
+                backProgress.animateTo(
+                    0f,
+                    if (isLargeScreen) DialogEnterLargeSpec else DialogEnterCompactSpec,
+                )
             }
+            animate(
+                dimAlpha.floatValue,
+                1f,
+                animationSpec = resumeTween(dimAlpha.floatValue, 300, DialogDimEasing),
+            ) { value, _ -> dimAlpha.floatValue = value }
         }
     }
 

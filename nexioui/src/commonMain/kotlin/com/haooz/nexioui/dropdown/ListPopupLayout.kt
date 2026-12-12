@@ -106,9 +106,6 @@ private val OriginEnterAnimSpec =
     spring(dampingRatio = 0.77f, stiffness = 420f, visibilityThreshold = 0.0001f)
 private val OriginExitAnimSpec =
     tween<Float>(340, easing = CubicBezierEasing(0.0f, 0.0f, 0.0f, 1.0f))
-/** 预测性返回取消后弹回展开态。 */
-private val BackCancelAnimSpec = tween<Float>(150)
-
 /** 面板圆角。 */
 private val PanelCornerRadius = 25.dp
 
@@ -295,9 +292,15 @@ internal fun DropdownPopupLayout(
         },
         onBackCancelled = {
             backScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                if (backDismiss.value > 0f) {
-                    // 取消：同一乘子退回 0，恢复展开态。
-                    backDismiss.animateTo(0f, BackCancelAnimSpec)
+                val remain = (1f - backDismiss.value).coerceIn(0f, 1f)
+                if (remain < 1f) {
+                    // 取消：把已经吃掉的手势乘子并回展开进度（几何上完全等价，不跳），
+                    // 再按原来的进场弹簧长回去，不再另开一段固定 150ms 的回弹。
+                    fractionProgress.snapTo(fractionProgress.value * remain)
+                    originProgress.snapTo(originProgress.value * remain)
+                    backDismiss.snapTo(0f)
+                    launch { fractionProgress.animateTo(1f, FractionEnterAnimSpec) }
+                    launch { originProgress.animateTo(1f, OriginEnterAnimSpec) }
                 }
             }
         },

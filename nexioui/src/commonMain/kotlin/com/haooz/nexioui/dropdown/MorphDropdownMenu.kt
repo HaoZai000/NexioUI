@@ -96,6 +96,7 @@ import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
@@ -111,6 +112,11 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.util.fastFirstOrNull
 import kotlinx.coroutines.CoroutineScope
+/** 进场：尺寸 spring 0.77/220，锚点迁移 spring 0.77/420（取消回位复用同一条曲线）。 */
+private val MenuEnterFractionSpec =
+    spring<Float>(dampingRatio = 0.77f, stiffness = 220f, visibilityThreshold = 0.0001f)
+private val MenuEnterOriginSpec =
+    spring<Float>(dampingRatio = 0.77f, stiffness = 420f, visibilityThreshold = 0.0001f)
 
 /** 外层为阴影预留的内缩；外部按占位槽真实位置摆放时需减掉。跨模块须 public。 */
 val MorphDropdownShadowPadding = 24.dp
@@ -466,11 +472,12 @@ fun MorphDropdownMenu(
         enabled = show && onDismiss != null,
         onBackCancelled = {
             onBackCancelled?.invoke()
-            coroutineScope.launch {
+            coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 if (backProgress.value > 0f) {
-                    fraction.animateTo(1f, animationSpec = tween(150))
-                    originProgress.animateTo(1f, animationSpec = tween(150))
+                    // 取消：手势已经把面板压回锚点，直接按进场那两条弹簧长回去，不再另开固定 150ms。
                     backProgress.snapTo(0f)
+                    launch { fraction.animateTo(1f, MenuEnterFractionSpec) }
+                    launch { originProgress.animateTo(1f, MenuEnterOriginSpec) }
                 }
             }
         },
@@ -498,16 +505,10 @@ fun MorphDropdownMenu(
         if (show) {
             hasOpened = true
             launch {
-                fraction.animateTo(
-                    1f,
-                    spring(dampingRatio = 0.77f, stiffness = 220f, visibilityThreshold = 0.0001f)
-                )
+                fraction.animateTo(1f, MenuEnterFractionSpec)
             }
             launch {
-                originProgress.animateTo(
-                    1f,
-                    spring(dampingRatio = 0.77f, stiffness = 420f, visibilityThreshold = 0.0001f)
-                )
+                originProgress.animateTo(1f, MenuEnterOriginSpec)
             }
             settleBounce.snapTo(1f)
         } else if (!hasOpened) {

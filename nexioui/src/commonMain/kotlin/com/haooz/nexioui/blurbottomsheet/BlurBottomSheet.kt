@@ -60,6 +60,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.haooz.nexioui.motion.resumeTweenBack
+import com.haooz.nexioui.motion.resumeTween
 import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.textfield.LocalNexioTextFieldInDialog
 import com.haooz.nexioui.segmentedcontrol.LocalNexioSegmentedInDialog
@@ -77,6 +79,10 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** 展开曲线：轻微过冲，收起曲线略软。 */
+private val SheetOpenEasing = CubicBezierEasing(0.34f, 1.12f, 0.3f, 1f)
+private val SheetCloseEasing = CubicBezierEasing(0.34f, 1f, 0.3f, 1f)
 
 /**
  * 顶栏材质动画值载体：由 [BlurBottomSheet] 下发，供标题栏动作按钮读取，
@@ -243,23 +249,34 @@ private fun BlurBottomSheetContent(
         0.dp
     }
 
+    /** 把返回手势已经拉下的距离并回展开进度：可见位置不变，后续动画从并入后的进度接着走。 */
+    suspend fun foldBackProgress() {
+        val height = sheetHeightPx.intValue.toFloat()
+        val base = if (height > 0f) height else with(density) {
+            windowInfo.containerSize.height.toFloat()
+        }
+        val dragged = backProgress.value
+        if (dragged > 0f && base > 0f) {
+            animationProgress.snapTo(
+                (animationProgress.value - dragged * height / base).coerceIn(0f, 1f)
+            )
+            backProgress.snapTo(0f)
+        }
+    }
+
     // 显示 / 隐藏动画同时驱动位移与遮罩透明度。
     LaunchedEffect(show) {
         if (show) {
             detentState.reset()
             if (isAlwaysExpanded) detentState.setInitialExpansion(1f)
-            backProgress.snapTo(0f)
             animationProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = 480,
-                    easing = CubicBezierEasing(0.34f, 1.12f, 0.3f, 1f),
-                ),
+                animationSpec = resumeTween(animationProgress.value, 480, SheetOpenEasing),
             )
         } else {
             animationProgress.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(320, easing = CubicBezierEasing(0.34f, 1f, 0.3f, 1f)),
+                animationSpec = resumeTweenBack(animationProgress.value, 320, SheetCloseEasing),
             )
             visibleState.value = false
         }
@@ -281,11 +298,19 @@ private fun BlurBottomSheetContent(
         enabled = show,
         onBackCancelled = {
             coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                backProgress.animateTo(0f, animationSpec = tween(150))
+                foldBackProgress()
+                animationProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = resumeTween(animationProgress.value, 480, SheetOpenEasing),
+                )
             }
         },
         onBackCompleted = {
-            currentOnDismissRequest()
+            // 拉下来的这一段并回进度，收起动画从并入后的位置接着走原曲线。
+            coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                foldBackProgress()
+                currentOnDismissRequest()
+            }
         },
     )
 

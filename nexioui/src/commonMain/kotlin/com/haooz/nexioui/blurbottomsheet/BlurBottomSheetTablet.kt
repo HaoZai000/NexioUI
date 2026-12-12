@@ -52,6 +52,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.haooz.nexioui.motion.resumeTweenBack
+import com.haooz.nexioui.motion.resumeTween
 import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.textfield.LocalNexioTextFieldInDialog
 import com.haooz.nexioui.segmentedcontrol.LocalNexioSegmentedInDialog
@@ -69,6 +71,10 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** 展开曲线：轻微过冲，收起曲线略软。 */
+private val SheetOpenEasing = CubicBezierEasing(0.34f, 1.12f, 0.3f, 1f)
+private val SheetCloseEasing = CubicBezierEasing(0.34f, 1f, 0.3f, 1f)
 
 /**
  * 平板版底部弹层：居中悬浮矩形，从底部滑入。
@@ -197,21 +203,27 @@ private fun BlurBottomSheetTabletContent(
     val sheetSurfaceBackdrop = if (sheetBackgroundColor != null) null else liquidGlassBackdrop
     val glassSheet = sheetGlassActive(sheetSurfaceBackdrop)
 
+    /** 把返回手势已经拉下的距离并回展开进度：可见位置不变，后续动画从并入后的进度接着走。 */
+    suspend fun foldBackProgress() {
+        // 平板态位移与手势都是整屏高，并回去就是直接相减。
+        val dragged = backProgress.value
+        if (dragged > 0f) {
+            animationProgress.snapTo((animationProgress.value - dragged).coerceIn(0f, 1f))
+            backProgress.snapTo(0f)
+        }
+    }
+
     LaunchedEffect(show) {
         if (show) {
             detentState.reset()
-            backProgress.snapTo(0f)
             animationProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = 500,
-                    easing = CubicBezierEasing(0.34f, 1.12f, 0.3f, 1f),
-                ),
+                animationSpec = resumeTween(animationProgress.value, 500, SheetOpenEasing),
             )
         } else {
             animationProgress.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(380, easing = CubicBezierEasing(0.34f, 1f, 0.3f, 1f)),
+                animationSpec = resumeTweenBack(animationProgress.value, 380, SheetCloseEasing),
             )
             visibleState.value = false
         }
@@ -232,11 +244,19 @@ private fun BlurBottomSheetTabletContent(
         enabled = show,
         onBackCancelled = {
             coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                backProgress.animateTo(0f, animationSpec = tween(150))
+                foldBackProgress()
+                animationProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = resumeTween(animationProgress.value, 500, SheetOpenEasing),
+                )
             }
         },
         onBackCompleted = {
-            currentOnDismissRequest()
+            // 拉下来的这一段并回进度，收起动画从并入后的位置接着走原曲线。
+            coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                foldBackProgress()
+                currentOnDismissRequest()
+            }
         },
     )
 

@@ -2,14 +2,24 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [0.1.8] - 2026-12-12
 
 ### 调整
 
-- 形变收起改为整段 spring 驱动：缩放、进度、位移三条通道共用同一条弹簧，落到卡片后沿行程自然再冲过约 2%。越界段的「缩小」和「位移」分开控制
-- 预测返回进度改为「手指水平位移 / 屏宽」，不再读系统归一的 `BackEvent.progress`
-- 移除 HyperOS 手势进度夹值（`HyperOsDetection` 三个文件已删除）；完成回调保持立即触发，不做延时收尾
-- 修复预测返回松手瞬间页面底面圆角变直角：裁切底边不再被推到内容高度以下
+- 预测性返回进度改由「手指水平位移 / 屏宽」自算，不再读系统归一进度；`NavigationBackState` 移除 `backSwipeOffsetX`，新增经一阶低通的 `backProgressSmoothed`（`SWIPE_SMOOTH_ALPHA = 0.24`），弹层、下拉、对话框与形变统一读它。
+- 预测性返回的取消与提交改为接续原曲线：被手势打断的动画从打断处沿原曲线跑完剩余行程，取消按展开曲线续开、提交按收起曲线续回，不再有固定时长的回弹。
+- 新增 `CurveResume`（`resumeOnCurve` / `resumeOnCurveBack` / `resumeTween` / `resumeTweenBack`）：按缓动反解已走出的比例并截取剩余段，起点为 0 / 1 时等价于原时长与原曲线。
+- 形变收起改为整段 spring 驱动，缩放、进度、位移共用一条弹簧，落到卡片后自然越界再回，越界段的缩小与外冲分开控制：`MORPH_EXIT_MILLIS`、`MORPH_EXIT_TRANS_MILLIS` 移除，新增 `MORPH_EXIT_BLUR_MILLIS = 320`。
+- 形变展开被打断后的续开：进度、位移、缩放接回原展开曲线的后半段，纵向按原速继续上顶，横向锚点保持在跟手最后一帧；续开时底部裁切与缩放取同一段进度，底边不再抢先展开。
+- 形变展开途中被打断并提交返回：横向落位改由左缘驱动收回源卡片、锚点固定在中心，不再先反向窜动再缩回。
+- 全屏态的预测性返回取消，归位并入同一条续开曲线；`MORPH_GESTURE_SETTLE_MILLIS` 移除，手势落定不再依赖固定时长。
+- `Switch` 关闭态轨道改为中性灰实色，移除悬停与按下蒙层，`SwitchColors` 去掉 `hoverOverlay` / `pressOverlay`。
+
+### 修复
+
+- 形变收起松手瞬间，页面底面圆角跳成直角：裁切底边不再被推到内容高度以下。
+- 换屏或旋转后裁切底边可能为负，求轮廓时抛 `IllegalArgumentException`。
+
 ## [0.1.7] - 2026-12-10
 
 ### 新增

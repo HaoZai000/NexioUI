@@ -2,7 +2,7 @@
 
 可复用的 Compose Multiplatform 控件库，面向 HyperOS / COUI 风格的手机与平板界面。
 
-> 状态：`0.1.7`，API 仍在收敛，升级前请留意 [CHANGELOG](CHANGELOG.md)。
+> 状态：`0.1.8`，API 仍在收敛，升级前请留意 [CHANGELOG](CHANGELOG.md)。
 
 ## 特点
 
@@ -44,7 +44,7 @@ dependencyResolutionManagement {
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("com.github.HaoZai000.NexioUI:nexioui:0.1.7")
+    implementation("com.github.HaoZai000.NexioUI:nexioui:0.1.8")
 }
 ```
 

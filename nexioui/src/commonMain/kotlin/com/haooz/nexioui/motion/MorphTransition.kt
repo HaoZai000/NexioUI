@@ -1,6 +1,8 @@
 package com.haooz.nexioui.motion
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
@@ -103,9 +105,6 @@ const val MORPH_OPEN_TRANS_MILLIS = 520
 /** 收起时背景模糊的消退时长。 */
 const val MORPH_EXIT_BLUR_MILLIS = 320
 
-/** 返回手势取消后的回弹时长。 */
-const val MORPH_GESTURE_SETTLE_MILLIS = 180
-
 /** 返回手势提交后，手势进度与缩放锚点的放开时长。 */
 const val MORPH_GESTURE_RELEASE_MILLIS = 140
 
@@ -124,6 +123,14 @@ const val MORPH_BACKGROUND_DIM = 0.5f
 /** 按调用方速率换算时长，`speed` 大于 1 更快。 */
 private fun morphMillis(base: Int, speed: Float): Int =
     (base / speed.coerceAtLeast(0.1f)).roundToInt().coerceAtLeast(1)
+
+/** 按卡片占屏比换算缩放：终点是全屏（1），起点是卡片宽度占屏比。 */
+internal fun morphScale(cardRatio: Float, progress: Float): Float =
+    cardRatio + (1f - cardRatio) * progress
+
+/** 被打断的展开要接回原来那条曲线。 */
+private fun resumeCurve(from: Float, totalMillis: Int, full: Easing): Pair<Int, Easing> =
+    resumeOnCurve(from, totalMillis, full)
 
 /** 卡片 → 全屏形变的一帧状态，由 [rememberMorphTransition] 逐帧产出。 */
 data class MorphAnimState(
@@ -166,6 +173,9 @@ internal data class MorphFrame(
     val exitCircleHold: Float,
     val edge: Int,
     val followYRaw: Float,
+    val holdAnchorX: Float = Float.NaN,
+    val holdClipGap: Float = Float.NaN,
+    val holdLeftX: Float = Float.NaN,
 )
 
 /** 圆形保持段的可见高度：先按圆形直径，再过渡到屏幕高度。 */
@@ -199,7 +209,7 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
 
     val cardRatio = cardWidth / screenWidth
     val sizeP = p + if (p < 0f) -p * EXIT_OVERSHOOT_SHRINK_GAIN else 0f
-    val scaleRaw = cardRatio + (1f - cardRatio) * scaleProgress
+    val scaleRaw = morphScale(cardRatio, scaleProgress)
     val scale = (
         if (p < 0f && scaleRaw < cardRatio) {
             cardRatio - (cardRatio - scaleRaw) * EXIT_OVERSHOOT_SHRINK_GAIN
@@ -211,7 +221,7 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
     val circleHold = (if (closing && !midOpen) exitCircleHold else openCircleHold)
         .coerceIn(0f, CIRCLE_RADIUS_END_PROGRESS)
 
-    val frozenScale = cardRatio + (1f - cardRatio) * gestureScaleBase
+    val frozenScale = morphScale(cardRatio, gestureScaleBase)
     val midOpenFade = if (midOpen) {
         minOf(
             p / midOpenProgress,
@@ -223,22 +233,28 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
     val shapeScale = frozenScale * midOpenFade + scale * (1f - midOpenFade)
     val circleSide = screenWidth * shapeScale
 
-    val visualHeight = visualHeightAt(sizeP, circleHold, circleSide, cardHeight, screenHeight)
+    fun heightAt(sp: Float): Float =
+        visualHeightAt(sp, circleHold, circleSide, cardHeight, screenHeight)
+    val visualHeight = heightAt(sizeP)
     val clipSizeP = if (p < 0f) p * EXIT_CLIP_OVERSHOOT_GAIN else sizeP
-    val clipHeight = visualHeightAt(clipSizeP, circleHold, circleSide, cardHeight, screenHeight)
+    val clipHeight = heightAt(clipSizeP)
 
     val normalX = (cardLeft + cardWidth / 2f - screenWidth / 2f) * (1f - p)
-    val translationX = if (midOpen || closeFromGesture) normalX else normalX * (1f - gesture)
+    val translationX = when {
+        midOpen && closing && !holdLeftX.isNaN() ->
+            cardLeft + (holdLeftX - cardLeft) * midOpenFade -
+                0.5f * screenWidth * (1f - scale)
+        midOpen || closeFromGesture -> normalX
+        else -> normalX * (1f - gesture)
+    }
 
     val cardCenterY = cardTop + cardHeight / 2f
     val screenCenterY = screenHeight / 2f
     val targetCenterY = cardCenterY + (screenCenterY - cardCenterY) * transY
-    val openScale = cardRatio + (1f - cardRatio) * p
+    val openScale = morphScale(cardRatio, p)
     val anchorScale = if (midOpen) maxOf(scale, openScale) else scale
-    val commitBias =
+    val normalY = targetCenterY - screenHeight / 2f * (1f - anchorScale) - visualHeight / 2f +
         if (closeFromGesture && !midOpen) p * (1f - scale) * visualHeight / 2f else 0f
-    val normalY =
-        targetCenterY - screenHeight / 2f * (1f - anchorScale) - visualHeight / 2f + commitBias
 
     val damping = FOLLOW_Y_DAMPING * gesture
     val followRange = screenHeight * FOLLOW_Y_RANGE
@@ -263,11 +279,22 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
             val fullScale = 1f + (PREDICTIVE_BACK_SCALE - 1f) * gesture
             val referenceLeft = (0.5f + anchorShift * gesture) *
                 screenWidth * (1f - fullScale)
-            val startLeft = 0.5f * screenWidth * (1f - frozenScale) + translationX
+            val startLeft = 0.5f * screenWidth * (1f - frozenScale) + normalX
             val leftAtGesture = startLeft * (1f - gesture) + referenceLeft * frozenScale
-            val interruptAnchor = (leftAtGesture - translationX) /
+            val interruptAnchor = (leftAtGesture - normalX) /
                 (screenWidth * (1f - scale)).coerceAtLeast(1f)
-            interruptAnchor * midOpenFade + 0.5f * (1f - midOpenFade)
+            if (closing && !holdLeftX.isNaN()) {
+                0.5f
+            } else if (!closing && !holdAnchorX.isNaN()) {
+                holdAnchorX
+            } else {
+                val remain = if (closing) {
+                    midOpenFade
+                } else {
+                    ((1f - scale) / (1f - frozenScale).coerceAtLeast(MIN_PROGRESS)).coerceIn(0f, 1f)
+                }
+                interruptAnchor * remain + 0.5f * (1f - remain)
+            }
         }
         gestureActive -> 0.5f + anchorShift
         closeFromGesture -> 0.5f + anchorShift * p
@@ -275,12 +302,16 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
         else -> 0.5f
     }
 
-    val predictiveClip = clipHeight * scale
     val frozenLayerClip = clipHeight / frozenScale.coerceAtLeast(MIN_SCALE)
     val rawClipBottom = when {
+        midOpen && !closing && !holdClipGap.isNaN() -> {
+            val u = ((p - midOpenProgress) / (1f - midOpenProgress).coerceAtLeast(MIN_PROGRESS))
+                .coerceIn(0f, 1f)
+            clipHeight - holdClipGap * (1f - u)
+        }
         midOpen -> frozenLayerClip * scale * midOpenFade + clipHeight * (1f - midOpenFade)
-        gestureActive -> predictiveClip
-        else -> predictiveClip * gesture + clipHeight * (1f - gesture)
+        gestureActive -> frozenLayerClip * scale
+        else -> clipHeight * scale * gesture + clipHeight * (1f - gesture)
     }
 
     MorphAnimState(
@@ -307,7 +338,7 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
  * 宽度取每次回调的 `size`：本形状是 remember 单例，分屏、折叠屏、横竖切换后
  * 沿用旧宽度会让裁切停在旧值。
  */
-private class MorphClipShape(
+internal class MorphClipShape(
     private val screenCornerRadiusPx: ScreenCornerRadiiPx,
     private val startCornerRadiusPx: Float,
     private val animState: State<MorphAnimState>,
@@ -345,7 +376,7 @@ private class MorphClipShape(
         val bottom = if (s.progress >= 1f && s.gesture <= 0f) {
             size.height
         } else {
-            s.clipBottom.coerceAtMost(size.height)
+            s.clipBottom.coerceIn(0f, size.height)
         }
         val target = Size(size.width, bottom)
         if (radiusPx == ScreenCornerRadiiPx.Zero) {
@@ -414,7 +445,6 @@ fun rememberMorphTransition(
     val hasCardBounds = cardWidth > 0f && cardHeight > 0f && screenWidth > 0f
     val openMillis = morphMillis(MORPH_OPEN_MILLIS, speed)
     val openTransMillis = morphMillis(MORPH_OPEN_TRANS_MILLIS, speed)
-    val settleMillis = morphMillis(MORPH_GESTURE_SETTLE_MILLIS, speed)
     val releaseMillis = morphMillis(MORPH_GESTURE_RELEASE_MILLIS, speed)
 
     val initial = if (embedded) 1f else 0f
@@ -422,7 +452,6 @@ fun rememberMorphTransition(
     val animTransY = remember { Animatable(initial) }
     val scaleProgress = remember { Animatable(initial) }
     val gestureProgress = remember { Animatable(0f) }
-    val centerLock = remember { Animatable(0f) }
 
     /** 手势起手时的缩放位置：打开未播完就滑返回时，从当前位置接着缩。 */
     var gestureScaleBase by remember { mutableFloatStateOf(1f) }
@@ -435,6 +464,10 @@ fun rememberMorphTransition(
     var gestureEdge by remember { mutableIntStateOf(EDGE_NONE) }
     val animatingState = remember { mutableStateOf(false) }
     val followYRawHolder = remember { floatArrayOf(0f) }
+    val gestureAnchorHolder = remember { floatArrayOf(0.5f) }
+    val gestureClipGapHolder = remember { floatArrayOf(0f) }
+    val gestureLeftHolder = remember { floatArrayOf(Float.NaN) }
+    var holdAnchor by remember { mutableStateOf(false) }
 
     val startCornerRadiusPx = startCornerRadiusDp * density.density
     val navigationBackState = rememberNavigationBack()
@@ -458,29 +491,26 @@ fun rememberMorphTransition(
     fun settleBack() {
         gestureActive = false
         gestureSkipped = false
-        val resumeOpen = gestureMidOpen
+        holdAnchor = gestureMidOpen
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val settle = tween<Float>(settleMillis)
             coroutineScope {
-                if (gestureProgress.value > 0f) {
-                    launch { scaleProgress.animateTo(1f, settle) }
-                    launch { gestureProgress.animateTo(0f, settle) }
-                    launch { centerLock.animateTo(0f, settle) }
-                } else {
-                    launch { centerLock.animateTo(0f, settle) }
+                if (animProgress.value < FULL_SCALE_EPSILON) {
+                    val (dur, ease) = resumeCurve(animProgress.value, openMillis, OpenEase)
+                    launch { animProgress.animateTo(1f, tween(dur, easing = ease)) }
                 }
-                if (resumeOpen) {
-                    if (animProgress.value < FULL_SCALE_EPSILON) {
-                        launch { animProgress.animateTo(1f, tween(settleMillis, easing = OpenEase)) }
-                    }
-                    if (animTransY.value < FULL_SCALE_EPSILON) {
-                        launch {
-                            animTransY.animateTo(1f, tween(settleMillis, easing = TransOpenEase))
-                        }
-                    }
+                if (animTransY.value < FULL_SCALE_EPSILON) {
+                    val (dur, ease) =
+                        resumeCurve(animTransY.value, openTransMillis, TransOpenEase)
+                    launch { animTransY.animateTo(1f, tween(dur, easing = ease)) }
                 }
+                val (scaleDur, scaleEase) = resumeCurve(scaleProgress.value, openMillis, OpenEase)
+                if (gestureProgress.value > 0f || scaleProgress.value < 1f) {
+                    launch { scaleProgress.animateTo(1f, tween(scaleDur, easing = scaleEase)) }
+                }
+                launch { gestureProgress.animateTo(0f, tween(scaleDur, easing = scaleEase)) }
             }
             gestureMidOpen = false
+            holdAnchor = false
         }
     }
 
@@ -514,7 +544,6 @@ fun rememberMorphTransition(
         scope.launch {
             coroutineScope {
                 launch { gestureProgress.animateTo(0f, tween(releaseMillis)) }
-                launch { centerLock.animateTo(0f, tween(releaseMillis)) }
                 launch { scaleProgress.animateTo(0f, exitSpec) }
                 launch { animProgress.animateTo(0f, exitSpec) }
                 launch { animTransY.animateTo(0f, exitTransSpec) }
@@ -561,6 +590,7 @@ fun rememberMorphTransition(
 
         if (!gestureActive) {
             followYRawHolder[0] = 0f
+            holdAnchor = false
             gestureScaleBase = scaleProgress.value
             gestureMidOpen = animProgress.value < FULL_SCALE_EPSILON ||
                 animTransY.value < FULL_SCALE_EPSILON
@@ -569,7 +599,6 @@ fun rememberMorphTransition(
                 animProgress.stop()
                 animTransY.stop()
             }
-            centerLock.snapTo(1f)
             gestureEdge = navigationBackState.backSwipeEdge()
         }
         gestureActive = true
@@ -577,7 +606,7 @@ fun rememberMorphTransition(
 
         val width = screenWidthState.value
         val cardRatio = if (width > 0f) cardWidthState.value / width else 0f
-        val baseScale = cardRatio + (1f - cardRatio) * gestureScaleBase
+        val baseScale = morphScale(cardRatio, gestureScaleBase)
         val targetScale = baseScale * PREDICTIVE_BACK_SCALE
         val targetSp = (targetScale - cardRatio) / (1f - cardRatio)
         scaleProgress.snapTo(gestureScaleBase + (targetSp - gestureScaleBase) * progress)
@@ -593,6 +622,7 @@ fun rememberMorphTransition(
     LaunchedEffect(autoStart) {
         closeFromGesture = false
         closing = false
+        holdAnchor = false
         if (embedded) {
             scaleProgress.snapTo(1f)
             animProgress.snapTo(1f)
@@ -620,31 +650,44 @@ fun rememberMorphTransition(
                 null
             }
             if (raw != null) followYRawHolder[0] = raw
-            solveMorphFrame(
-                MorphFrame(
-                    cardLeft = cardLeftState.value,
-                    cardTop = cardTopState.value,
-                    cardWidth = sourceWidth,
-                    cardHeight = sourceHeight,
-                    screenWidth = width,
-                    screenHeight = height,
-                    embedded = embeddedState.value,
-                    progress = animProgress.value,
-                    transY = animTransY.value,
-                    scaleProgress = scaleProgress.value,
-                    gesture = gestureProgress.value,
-                    gestureScaleBase = gestureScaleBase,
-                    midOpen = gestureMidOpen,
-                    midOpenProgress = gestureMidOpenProgress,
-                    gestureActive = gestureActive,
-                    closeFromGesture = closeFromGesture,
-                    closing = closing,
-                    openCircleHold = openCircleHoldState.value,
-                    exitCircleHold = exitCircleHoldState.value,
-                    edge = gestureEdge,
-                    followYRaw = followYRawHolder[0],
-                ),
+            val frame = MorphFrame(
+                cardLeft = cardLeftState.value,
+                cardTop = cardTopState.value,
+                cardWidth = sourceWidth,
+                cardHeight = sourceHeight,
+                screenWidth = width,
+                screenHeight = height,
+                embedded = embeddedState.value,
+                progress = animProgress.value,
+                transY = animTransY.value,
+                scaleProgress = scaleProgress.value,
+                gesture = gestureProgress.value,
+                gestureScaleBase = gestureScaleBase,
+                midOpen = gestureMidOpen,
+                midOpenProgress = gestureMidOpenProgress,
+                gestureActive = gestureActive,
+                closeFromGesture = closeFromGesture,
+                closing = closing,
+                openCircleHold = openCircleHoldState.value,
+                exitCircleHold = exitCircleHoldState.value,
+                edge = gestureEdge,
+                followYRaw = followYRawHolder[0],
+                holdAnchorX = if (holdAnchor) gestureAnchorHolder[0] else Float.NaN,
+                holdClipGap = if (holdAnchor) gestureClipGapHolder[0] else Float.NaN,
+                holdLeftX = if (closing) gestureLeftHolder[0] else Float.NaN,
             )
+            val state = solveMorphFrame(frame)
+            if (frame.gestureActive && frame.midOpen) {
+                gestureAnchorHolder[0] = state.anchorX
+                gestureLeftHolder[0] =
+                    state.anchorX * width * (1f - state.scale) + state.translationX
+                val win = state.clipBottom * state.scale
+                val cardRatio = if (width > 0f) sourceWidth / width else 0f
+                val frozen = morphScale(cardRatio, gestureScaleBase)
+                gestureClipGapHolder[0] =
+                    win * ((frozen / state.scale.coerceAtLeast(0.01f)) - 1f).coerceAtLeast(0f)
+            }
+            state
         }
     }
 
@@ -662,7 +705,6 @@ fun rememberMorphTransition(
 
 /** 按当前形变状态裁剪页面内容，必须在绘制阶段调用。 */
 fun Modifier.morphClip(morph: MorphTransition): Modifier = drawWithContent {
-    // MorphClipShape 只读 size / density，不读布局方向
     when (val outline = morph.clipShape.createOutline(size, LayoutDirection.Ltr, this)) {
         is Outline.Rectangle -> {
             val r = outline.rect

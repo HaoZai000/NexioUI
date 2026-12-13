@@ -176,6 +176,8 @@ internal data class MorphFrame(
     val holdAnchorX: Float = Float.NaN,
     val holdClipGap: Float = Float.NaN,
     val holdLeftX: Float = Float.NaN,
+    val holdTopY: Float = Float.NaN,
+    val holdTransY: Float = Float.NaN,
 )
 
 /** 圆形保持段的可见高度：先按圆形直径，再过渡到屏幕高度。 */
@@ -230,6 +232,19 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
     } else {
         0f
     }
+    // 提交段的续接进度：横向跟展开进度走、纵向跟位移通道走，两条弹簧的刚度不同（250 / 200），
+    // 于是边框不是一条死直线收回去，而是先横后纵、收尾带一点拐弯；都不夹下界，
+    // 收到 0 时各自略冲过 0，落回卡片前有一点 spring 回弹。
+    val commitFade = if (midOpen && closing) {
+        (p / midOpenProgress.coerceAtLeast(MIN_PROGRESS)).coerceAtMost(1f)
+    } else {
+        midOpenFade
+    }
+    val commitFadeY = if (midOpen && closing && holdTransY > 0.1f) {
+        (transY / holdTransY).coerceAtMost(1f)
+    } else {
+        commitFade
+    }
     val shapeScale = frozenScale * midOpenFade + scale * (1f - midOpenFade)
     val circleSide = screenWidth * shapeScale
 
@@ -242,7 +257,7 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
     val normalX = (cardLeft + cardWidth / 2f - screenWidth / 2f) * (1f - p)
     val translationX = when {
         midOpen && closing && !holdLeftX.isNaN() ->
-            cardLeft + (holdLeftX - cardLeft) * midOpenFade -
+            cardLeft + (holdLeftX - cardLeft) * commitFade -
                 0.5f * screenWidth * (1f - scale)
         midOpen || closeFromGesture -> normalX
         else -> normalX * (1f - gesture)
@@ -260,13 +275,16 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
     val followRange = screenHeight * FOLLOW_Y_RANGE
     val followY = followYRaw * damping / (1f + abs(followYRaw) / (followRange * FOLLOW_Y_SOFTEN))
 
-    val translationY = if (midOpen) {
-        val centerHold = (screenHeight - visualHeight) * (scale - shapeScale) / 2f
-        normalY + centerHold + followY
-    } else if (gesture > 0f && !closeFromGesture) {
-        followY
-    } else {
-        normalY
+    val translationY = when {
+        midOpen && closing && !holdTopY.isNaN() ->
+            cardTop + (holdTopY - cardTop) * commitFadeY -
+                0.5f * screenHeight * (1f - scale)
+        midOpen -> {
+            val centerHold = (screenHeight - visualHeight) * (scale - shapeScale) / 2f
+            normalY + centerHold + followY
+        }
+        gesture > 0f && !closeFromGesture -> followY
+        else -> normalY
     }
 
     val anchorShift = when (edge) {
@@ -467,6 +485,8 @@ fun rememberMorphTransition(
     val gestureAnchorHolder = remember { floatArrayOf(0.5f) }
     val gestureClipGapHolder = remember { floatArrayOf(0f) }
     val gestureLeftHolder = remember { floatArrayOf(Float.NaN) }
+    val gestureTopHolder = remember { floatArrayOf(Float.NaN) }
+    val gestureTransYHolder = remember { floatArrayOf(Float.NaN) }
     var holdAnchor by remember { mutableStateOf(false) }
 
     val startCornerRadiusPx = startCornerRadiusDp * density.density
@@ -675,13 +695,17 @@ fun rememberMorphTransition(
                 holdAnchorX = if (holdAnchor) gestureAnchorHolder[0] else Float.NaN,
                 holdClipGap = if (holdAnchor) gestureClipGapHolder[0] else Float.NaN,
                 holdLeftX = if (closing) gestureLeftHolder[0] else Float.NaN,
+                holdTopY = if (closing) gestureTopHolder[0] else Float.NaN,
+                holdTransY = if (closing) gestureTransYHolder[0] else Float.NaN,
             )
             val state = solveMorphFrame(frame)
             if (frame.gestureActive && frame.midOpen) {
                 gestureAnchorHolder[0] = state.anchorX
+                val win = state.clipBottom * state.scale
                 gestureLeftHolder[0] =
                     state.anchorX * width * (1f - state.scale) + state.translationX
-                val win = state.clipBottom * state.scale
+                gestureTopHolder[0] = state.translationY + 0.5f * height * (1f - state.scale)
+                gestureTransYHolder[0] = frame.transY
                 val cardRatio = if (width > 0f) sourceWidth / width else 0f
                 val frozen = morphScale(cardRatio, gestureScaleBase)
                 gestureClipGapHolder[0] =

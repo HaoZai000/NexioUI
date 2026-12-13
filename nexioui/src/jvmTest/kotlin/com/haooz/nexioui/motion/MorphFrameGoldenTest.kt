@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.haooz.nexioui.window.ScreenCornerRadiiPx
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * 形变逐帧求解的黄金值。
@@ -33,6 +34,19 @@ class MorphFrameGoldenTest {
             if (!(frame.midOpen && frame.closing)) hash = hash.mix(state.fields())
         }
         assertEquals(GOLDEN_OTHER, hash)
+    }
+
+    /** 提交回卡片那一段在带上「上缘」时的求解，单独锁一份：主网格走的是 NaN，覆盖不到这条分支。 */
+    @Test
+    fun closeYMatchesGolden() {
+        var hash = SEED
+        var frames = 0
+        forEachCloseYFrame { state ->
+            hash = hash.mix(state.fields())
+            frames++
+        }
+        assertTrue(frames > 0)
+        assertEquals(GOLDEN_CLOSE_Y, hash)
     }
 
     @Test
@@ -68,6 +82,7 @@ private fun forEachFrame(onFrame: (Int, MorphAnimState, MorphFrame) -> Unit) {
     val followYS = floatArrayOf(0f, 130f)
     val holdAnchors = floatArrayOf(Float.NaN, 0.62f)
     val holdGaps = floatArrayOf(Float.NaN, 250f)
+    // 跟手位置相对自然落位的偏移：NaN 表示这一帧不走「偏移收掉」（跟手期与取消）
     val holdLefts = floatArrayOf(Float.NaN, 700f, 178f, -40f)
     val edges = intArrayOf(0, 1, 2)
     val flags = booleanArrayOf(false, true)
@@ -119,6 +134,46 @@ private fun forEachFrame(onFrame: (Int, MorphAnimState, MorphFrame) -> Unit) {
     }
 }
 
+private fun forEachCloseYFrame(onFrame: (MorphAnimState) -> Unit) {
+    val geometries = arrayOf(
+        floatArrayOf(60f, 300f, 480f, 200f, 1080f, 2400f),
+        floatArrayOf(200f, 120f, 300f, 180f, 2048f, 1536f),
+    )
+    val progresses = floatArrayOf(0f, 0.12f, 0.45f, 0.78f)
+    val transYs = floatArrayOf(0f, 0.6f)
+    val scaleProgresses = floatArrayOf(0f, 0.35f, 1f)
+    val gestures = floatArrayOf(0f, 0.35f, 1f)
+    val bases = floatArrayOf(0.45f, 1f)
+    val midOpenProgresses = floatArrayOf(0.3f, 0.45f)
+    val holdTops = floatArrayOf(Float.NaN, 640f, 120f, -40f)
+    val holdLefts = floatArrayOf(Float.NaN, 700f)
+    val followYS = floatArrayOf(0f, 130f)
+
+    for (g in geometries) {
+        for (p in progresses) for (ty in transYs) for (sp in scaleProgresses) {
+            for (gesture in gestures) for (base in bases) for (mop in midOpenProgresses) {
+                for (ht in holdTops) for (hl in holdLefts) for (follow in followYS) {
+                    onFrame(
+                        solveMorphFrame(
+                            MorphFrame(
+                                cardLeft = g[0], cardTop = g[1], cardWidth = g[2], cardHeight = g[3],
+                                screenWidth = g[4], screenHeight = g[5], embedded = false,
+                                progress = p, transY = ty, scaleProgress = sp, gesture = gesture,
+                                gestureScaleBase = base, midOpen = true, midOpenProgress = mop,
+                                gestureActive = false, closeFromGesture = true, closing = true,
+                                openCircleHold = 0f, exitCircleHold = 0f, edge = 2,
+                                followYRaw = follow, holdAnchorX = Float.NaN,
+                                holdClipGap = Float.NaN, holdLeftX = hl, holdTopY = ht,
+                                holdTransY = ty,
+                            )
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
 private const val SEED = 1125899906842597L
 
 private fun Long.mix(value: Float): Long = this * 31 + value.toRawBits()
@@ -160,6 +215,7 @@ private fun clipFields(state: MorphAnimState): List<Float> {
     }
 }
 
-private const val GOLDEN_SOLVE = -7973881296490414747L
+private const val GOLDEN_SOLVE = 3893139071908383589L
 private const val GOLDEN_OTHER = 8354337513362826021L
 private const val GOLDEN_CLIP = -8071100103351804462L
+private const val GOLDEN_CLOSE_Y = 7606229171440420843L

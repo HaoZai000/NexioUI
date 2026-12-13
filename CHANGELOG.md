@@ -6,9 +6,19 @@
 
 ### 新增
 
+- `motion` 包新增形变快照工具，从宿主应用上移：`TransitionLayerSnapshot`（图层快照 + `freezeSource()` 光栅化副本）、`Modifier.morphSnapshotBackground(...)`（按源轮廓贴快照当形变页底）、`TransitionLayerImage`（按比例布快照）、`MirroredSnapshotBackdrop`（转场背景：居中缩小 + 3×3 镜像补齐 + 可选模糊）。
 - 新增 `navstack`：通用页面栈转场。`NexioNavStack` 接管任意栈的整栈常驻渲染、整宽横移 + 下层视差、黑幕压暗、转场中圆角裁剪、预测性返回跟手与打断续播、每层 `SaveableStateHolder` 状态；`NavTransitionConfig` 暴露时长 / 曲线 / 视差 / 压暗 / 手势最短时长；`screenCornerRadii` 由宿主传入，与 `rememberMorphTransition` 的入参惯例一致。
 - 新增转场信号契约：`LocalPageVisible`（被覆盖时停画）、`LocalContentFrozen`（转场中冻结页内动效）、`LocalMainLayerTranslation`（按窗口坐标采背景时的位移补偿）、`LocalMainLayerRedrawSignal`（归位补一帧重采样）、`Modifier.skipDrawWhen`、`Modifier.clipDuringTransition`。
 - 新增 `resumeOnCurveRange`：`resumeOnCurve` 的反向通道版，支持退场（`invertGlobal`）与最短时长，供派生转场对齐页面栈的续播节奏。
+
+### 调整
+
+- 分割线统一口径：`DividerDefaults.Thickness` 0.75dp → **0.8dp**，`dividerLine` 由实色改为 **浅色 6% 黑 / 深色 10% 白**；下拉菜单的条目分界线与二级分界线一并改走默认值，不再各自写 0.5dp 与色值。
+
+### 调整（形变保持段）
+
+- `MorphTransition` 的保持段由「保持圆形」改为「胶囊圆角」：`openCircleHold` / `exitCircleHold` 更名 `openHold` / `exitHold`，`MorphAnimState.circleHold` 改为 `hold`。保持段把圆角口径换成胶囊（半径 = 可见短边一半），宽度再夹一道「不超过高」：形状只可能是竖胶囊或圆，高小于宽时收成圆，高度长过屏宽后自然回落整宽，过 `hold` 后过渡到屏幕物理圆角。启用保持段时只关裁切的退出过冲：进度冲过 0 的那几帧，可见高度停在源卡片高，不再先缩成一条；缩放曲线与进度映射保持原样。
+- `MorphFrameGoldenTest` 因保持段几何变化重签黄金值。
 
 ### 文档
 
@@ -19,6 +29,7 @@
 
 - 预测性返回先左滑再取消、接着从右滑不再跟手：手势起点（`touchX` 与起始边缘）改为离开 `InProgress` 即复位，换边也以当前帧重算，不再拿上一次左缘的起点去算右缘位移（结果为负、进度夹成 0）。
 - 形变展开被打断后提交：横向与纵向各按原曲线续接（250 / 200 两条弹簧，落回卡片后越过约 2% / 0.6% 行程再停住），纵向不再先往上弹，轨迹的拐弯与全屏直接返回同一量级。
+- 底部弹层（手机 / 平板）展开末端没有回弹：展开通道由 tween + `resumeTween` 改为整段 spring（`dampingRatio = 0.74`、`stiffness = 340`、`visibilityThreshold = 0.002`）。原写法在 `resumeOnCurve` 里被 `coerceIn(0, 1)` 截断，任何贝塞尔超调都弹不出来；现在落定前越过约 3% 行程再回，打断后的续开也从当前值 / 速度接着跑。
 
 ## [0.1.8] - 2026-12-12
 

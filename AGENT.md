@@ -313,11 +313,11 @@ CardExpand(
 ### 3.5 `Divider`
 
 ```kotlin
-HorizontalDivider()                       // 列表分隔
+HorizontalDivider()                       // 全应用统一口径，不传参数
 VerticalDivider(modifier = Modifier.height(20.dp))
 ```
 
-不要在设置项之间手动画 `Box(height = 0.5.dp)`；偏好项组件（`BasicComponent` / `ArrowPreference` / `SwitchPreference`）之间由调用方放 `HorizontalDivider`。
+默认值就是全应用口径：**0.8dp 粗**，浅色 6% 黑、深色 10% 白（`DividerDefaults.Thickness`、`NexioTheme.colorScheme.dividerLine`）。所以**不要传 `thickness` / `color`**，也不要手画 `Box(height = 0.5.dp).background(...)` 或 `Spacer + background`——需要内缩时只加 `modifier = Modifier.padding(...)`，要更细或更粗说明这个位置本来就不该是分割线，用别的元素表达。偏好项组件（`BasicComponent` / `ArrowPreference` / `SwitchPreference`）之间由调用方放 `HorizontalDivider`。
 
 ### 3.6 `SmallTitle`（分组小标题）
 
@@ -1050,12 +1050,43 @@ Box(Modifier.fillMaxSize().drawBehind {
 }
 ```
 
-- `MorphAnimState` 字段：`bgAlpha`、`snapshotAlpha`、`contentAlpha`、`scale`、`translationX/Y`、`clipBottom`、`progress`、`gesture`、`anchorX`、`circleHold`。**别自己算缩放**，全读它。
+- `MorphAnimState` 字段：`bgAlpha`、`snapshotAlpha`、`contentAlpha`、`scale`、`translationX/Y`、`clipBottom`、`progress`、`gesture`、`anchorX`、`hold`。**别自己算缩放**，全读它。
+- `openHold` / `exitHold` 启用「保持段」：圆角按胶囊口径取（半径 = 可见短边一半），宽度夹到不超过高。所以形状只会是竖胶囊或圆，不会横向摊开；高度长过屏宽后自动回落整宽。不传或传 0 就是普通圆角插值。开了保持段只去掉裁切的退出过冲，收尾可见高度停在源卡片高；缩放与进度曲线不受影响。
 - 退出用 `morph.close()`；需要「先播完再回调」传 `morph.close { after() }`。
-- 源卡片快照用 `Modifier.layerBackdrop` 录制或宿主截图，不要让目标页实时渲染源卡片。
+- 源卡片快照用 `Modifier.layerBackdrop` 录制或宿主截图，不要让目标页实时渲染源卡片；贴底用 §11.2 的 `morphSnapshotBackground`。
 - 形变是「单页」转场，**不是页面栈**；多级页面用 §10.4。
 
-### 11.2 曲线续播
+### 11.2 形变快照与镜像背景
+
+```kotlin
+// 1) 录一张：卡片用普通 graphicsLayer，整页用 rememberGraphicsLayer + 手动门控
+val pageLayer = rememberGraphicsLayer()
+val snapshot = TransitionLayerSnapshot(pageLayer)          // 可传 bounds 只取其中一块
+snapshot.freezeSource()                                     // 形变开始前光栅化，suspend
+
+// 2) 当形变页的底（外轮廓按形状贴快照，逐帧可见边界交给 morphClip）
+Modifier
+    .morphClip(morph)
+    .morphSnapshotBackground(morph, snapshot, NexioTheme.colorScheme.background, ContinuousCapsule())
+
+// 3) 当转场背景（缩小 + 四周镜像补齐 + 模糊）
+MirroredSnapshotBackdrop(
+    snapshot = snapshot,
+    shrink = { backgroundScale.value },
+    backgroundColor = NexioTheme.colorScheme.surface,
+    blurRadiusPx = { backgroundBlur.value * density.density },
+)
+
+// 4) 按比例摆一张快照，不分配、不光栅化
+TransitionLayerImage(snapshot, modifier = Modifier.fillMaxWidth())
+```
+
+- 录制只做一次：`drawWithContent` 里用「请求号 ≠ 已录号」门控，`withFrameNanos` 等一帧确认录完；每帧重录整页会直接掉帧。
+- `freezeSource()` 把活图层换成单张纹理。`drawLayer` 是活引用，每帧重放整页绘制列表，镜像平铺会重放多次；副本还顺带解决「源内容被隐藏后重放内容消失」。
+- `freezeSource()` 走 `toImageBitmap()`，Android 上是硬件位图，**只能上屏绘制**，别再喂软件 canvas。
+- `MirroredSnapshotBackdrop` 的 `shrink` / `blurRadiusPx` 只在绘制期读，不触发组合或布局；没有渲染效果的平台自动跳过模糊、不降采样。
+
+### 11.3 曲线续播
 
 ```kotlin
 resumeTween(from = progress.value, totalMillis = 320, easing = SecondaryPageExitEasing)
@@ -1065,7 +1096,7 @@ resumeOnCurveRange(from, to, easing, totalDurationMillis, invertGlobal, minDurat
 
 手势打断动画后不要「另开一条固定时长」的动画，用这几个函数接着原曲线跑完，速度才连续。
 
-### 11.3 `ArcBend`（拉伸时的弧形弯折）
+### 11.4 `ArcBend`（拉伸时的弧形弯折）
 
 ```kotlin
 Modifier.arcBend(
@@ -1078,7 +1109,7 @@ Modifier.arcBend(
 
 `InwardOutward` 的 amplitude 是无量纲比例（0.2–0.5）；`RightShrink` 是相对半径的收缩量。用于下拉刷新、拖拽拉伸的自绘容器。
 
-### 11.4 `BgEffectBackground`（动态背景）
+### 11.5 `BgEffectBackground`（动态背景）
 
 ```kotlin
 BgEffectBackground(
@@ -1263,7 +1294,7 @@ OverlayDialog(
 | `card` | `Card` / `CardDefaults` / `PressFeedbackType` | `onClick` 重载才有按压 |
 | `cardexpand` | `CardExpand` / `Modifier.cardContentSize()` | 卡片内展开区 |
 | `text` | `NexioText` | 唯一文本入口 |
-| `divider` | `HorizontalDivider` / `VerticalDivider` | — |
+| `divider` | `HorizontalDivider` / `VerticalDivider` / `DividerDefaults` | 默认 0.8dp、6% 黑 / 10% 白，别传参 |
 | `smalltitle` | `SmallTitle` | 分组标题 |
 | `button` | `Button` / `FlatTextButton` / `FlatIconButton` / `ButtonDefaults` | `TextButton` 在 `textbutton` 包 |
 | `textbutton` | `TextButton` | `backdrop: GlassBackdrop` |
@@ -1298,7 +1329,7 @@ OverlayDialog(
 | `topappbar` | `CollapsibleTopAppBar` / `rememberSharedScrollBehavior` / `Modifier.scrollEdge` / `topBarContentTopPadding` | 三件套 |
 | `topbarmaterial` | `rememberTopBarMaterialState` | 材质随滚动显隐 |
 | `progressiveblurtopbar` | `ProgressiveBlurTopBar` | 全屏内容页 |
-| `motion` | `rememberMorphTransition` / `morphClip` / `resumeOnCurve*` / `arcBend` | 形变与曲线 |
+| `motion` | `rememberMorphTransition` / `morphClip` / `morphSnapshotBackground` / `MirroredSnapshotBackdrop` / `resumeOnCurve*` / `arcBend` | 形变、快照背景与曲线 |
 | `anim` | `folmeSpring(damping, response)` | 唯一弹簧工厂 |
 | `scrolledge` / `overscroll` / `scrollhaptic` | `Modifier.scrollEdge` / `overScroll*` / `scrollEndHaptic` | 挂滚动容器 |
 | `background` | `BgEffectBackground` / `BgEffectBackgroundWithPreset` / `BgEffectConfig` | `dynamicBackground` 接可见性 |

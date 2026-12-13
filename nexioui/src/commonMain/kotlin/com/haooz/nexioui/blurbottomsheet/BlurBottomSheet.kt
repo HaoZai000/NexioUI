@@ -61,7 +61,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.haooz.nexioui.motion.resumeTweenBack
-import com.haooz.nexioui.motion.resumeTween
 import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.textfield.LocalNexioTextFieldInDialog
 import com.haooz.nexioui.segmentedcontrol.LocalNexioSegmentedInDialog
@@ -80,8 +79,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** 展开曲线：轻微过冲，收起曲线略软。 */
-private val SheetOpenEasing = CubicBezierEasing(0.34f, 1.12f, 0.3f, 1f)
+/** 展开曲线 / 关闭曲线 */
+private val SheetOpenSpec = spring(dampingRatio = 0.82f, stiffness = 220f, visibilityThreshold = 0.001f)
 private val SheetCloseEasing = CubicBezierEasing(0.34f, 1f, 0.3f, 1f)
 
 /**
@@ -271,7 +270,7 @@ private fun BlurBottomSheetContent(
             if (isAlwaysExpanded) detentState.setInitialExpansion(1f)
             animationProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = resumeTween(animationProgress.value, 480, SheetOpenEasing),
+                animationSpec = SheetOpenSpec,
             )
         } else {
             animationProgress.animateTo(
@@ -301,7 +300,7 @@ private fun BlurBottomSheetContent(
                 foldBackProgress()
                 animationProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = resumeTween(animationProgress.value, 480, SheetOpenEasing),
+                    animationSpec = SheetOpenSpec,
                 )
             }
         },

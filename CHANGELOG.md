@@ -4,6 +4,12 @@
 
 ## [未发布]
 
+### 新增
+
+- 新增 `navstack`：通用页面栈转场。`NexioNavStack` 接管任意栈的整栈常驻渲染、整宽横移 + 下层视差、黑幕压暗、转场中圆角裁剪、预测性返回跟手与打断续播、每层 `SaveableStateHolder` 状态；`NavTransitionConfig` 暴露时长 / 曲线 / 视差 / 压暗 / 手势最短时长；`screenCornerRadii` 由宿主传入，与 `rememberMorphTransition` 的入参惯例一致。
+- 新增转场信号契约：`LocalPageVisible`（被覆盖时停画）、`LocalContentFrozen`（转场中冻结页内动效）、`LocalMainLayerTranslation`（按窗口坐标采背景时的位移补偿）、`LocalMainLayerRedrawSignal`（归位补一帧重采样）、`Modifier.skipDrawWhen`、`Modifier.clipDuringTransition`。
+- 新增 `resumeOnCurveRange`：`resumeOnCurve` 的反向通道版，支持退场（`invertGlobal`）与最短时长，供派生转场对齐页面栈的续播节奏。
+
 ### 修复
 
 - 预测性返回先左滑再取消、接着从右滑不再跟手：手势起点（`touchX` 与起始边缘）改为离开 `InProgress` 即复位，换边也以当前帧重算，不再拿上一次左缘的起点去算右缘位移（结果为负、进度夹成 0）。

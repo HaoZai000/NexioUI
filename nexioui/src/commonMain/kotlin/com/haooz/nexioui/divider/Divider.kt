@@ -57,7 +57,8 @@ fun VerticalDivider(
 }
 
 object DividerDefaults {
-    val Thickness = 0.75.dp
+    val Thickness = 0.8.dp
 
-    val DividerColor @Composable get() = NexioTheme.colorScheme.dividerLine
+    /** 浅色 6% 黑、深色 10% 白；由 [NexioTheme.isDark] 决定，取自分区色板。 */
+    val DividerColor: Color @Composable get() = NexioTheme.colorScheme.dividerLine
 }

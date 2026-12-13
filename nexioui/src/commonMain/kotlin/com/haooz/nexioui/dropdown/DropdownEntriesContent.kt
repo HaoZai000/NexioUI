@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -20,7 +19,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
@@ -36,7 +34,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.nexioui.divider.HorizontalDivider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.min
@@ -163,18 +161,10 @@ internal fun DropdownEntriesColumn(
     }
 }
 
-/** 条目分割线：0.5dp，浅色 6% 黑 / 深色 10% 白。 */
+/** 条目分割线：跟随全局口径 */
 @Composable
 internal fun DropdownDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-        thickness = 0.5.dp,
-        color = if (NexioTheme.isDark) {
-            Color.White.copy(alpha = 0.1f)
-        } else {
-            Color.Black.copy(alpha = 0.06f)
-        },
-    )
+    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
 }
 
 /** 二级展开进度：由弹层提供，一级被点行按它隐藏 */

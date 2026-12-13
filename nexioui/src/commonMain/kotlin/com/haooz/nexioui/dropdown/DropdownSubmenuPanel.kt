@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -54,6 +53,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.basic.ArrowRight
 import com.haooz.nexioui.icon.basic.Check
@@ -93,7 +93,6 @@ internal val SubmenuRowInset = DropdownRowOuterInset
 
 /** 二级分界线 */
 private val SubmenuDividerHorizontalPadding = 20.dp
-private val SubmenuDividerThickness = 0.8.dp
 
 /** 与一级菜单行共用的尺寸，保证两级逐像素一致。 */
 private val RowCornerRadius = 17.dp
@@ -377,11 +376,11 @@ internal fun DropdownSubmenuPanel(
                 ) {
                     if (expandUpward) {
                         content?.invoke()
-                        DropdownSubmenuDivider(isLightTheme)
+                        DropdownSubmenuDivider()
                         header?.invoke()
                     } else {
                         header?.invoke()
-                        DropdownSubmenuDivider(isLightTheme)
+                        DropdownSubmenuDivider()
                         content?.invoke()
                     }
                 }
@@ -416,21 +415,15 @@ internal fun DropdownSubmenuPanel(
     }
 }
 
-/** 二级菜单分界线；形变菜单与列表菜单共用此实现，参数改动两边同时生效。 */
+/** 二级菜单分界线；形变菜单与列表菜单共用此实现，跟随全局口径 */
 @Composable
-private fun DropdownSubmenuDivider(isLightTheme: Boolean) {
+private fun DropdownSubmenuDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(
             horizontal = SubmenuDividerHorizontalPadding,
             // 与面板最上/最下的内边距一致，分界线上下留白不再是半个值。
             vertical = SubmenuContentVerticalPadding,
         ),
-        thickness = SubmenuDividerThickness,
-        color = if (isLightTheme) {
-            Color.Black.copy(alpha = 0.06f)
-        } else {
-            Color.White.copy(alpha = 0.1f)
-        },
     )
 }
 

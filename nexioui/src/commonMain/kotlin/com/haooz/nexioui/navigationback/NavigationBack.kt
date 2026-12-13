@@ -4,6 +4,7 @@ package com.haooz.nexioui.navigationback
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.navigationevent.NavigationEvent
 
 /** 全局预测性返回动画开关（应用根部提供；弹窗等组件据此决定是否跟手）。 */
 val LocalNexioPredictiveBackEnabled = staticCompositionLocalOf { true }
@@ -88,4 +89,15 @@ const val SWIPE_SMOOTH_ALPHA = 0.24f
 internal fun smoothSignal(prev: Float, next: Float, alpha: Float = SWIPE_SMOOTH_ALPHA): Float {
     if (prev.isNaN()) return next
     return prev + (next - prev) * alpha
+}
+
+/** 手指自手势起点沿返回方向的水平位移（px） */
+internal fun fingerTravelX(event: NavigationEvent, start: FloatArray, edge: IntArray): Float? {
+    val x = event.touchX
+    if (x <= 0f) return null
+    if (start[0].isNaN() || edge[0] != event.swipeEdge) {
+        start[0] = x
+        edge[0] = event.swipeEdge
+    }
+    return if (event.swipeEdge == NavigationEvent.EDGE_RIGHT) start[0] - x else x - start[0]
 }

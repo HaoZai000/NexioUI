@@ -2,7 +2,6 @@ package com.haooz.nexioui.motion
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
@@ -36,6 +35,7 @@ import com.haooz.nexioui.navigationback.rememberNavigationBack
 import com.haooz.nexioui.window.ScreenCornerRadiiPx
 import com.haooz.nexioui.window.toShape
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -124,6 +124,79 @@ const val MORPH_BACKGROUND_DIM = 0.5f
 private fun morphMillis(base: Int, speed: Float): Int =
     (base / speed.coerceAtLeast(0.1f)).roundToInt().coerceAtLeast(1)
 
+/** 打断展开后的跟手 */
+private const val MORPH_DRAG_TAIL = 0.8f
+
+/** 末端刹车曲线上 fade(1) 的取值，用来把推到底归一化到 1。 */
+private const val MORPH_DRAG_TAIL_END = 0.9264f
+
+/** 反解查表的采样段数：32 段在 1200px 屏上误差 < 1px。 */
+private const val MORPH_DRAG_SAMPLES = 32
+
+/**
+ * 把手指进度换成手势参数
+ * @param anchorShift 左缘 +1、右缘 -1，无边缘时不折算
+ */
+internal fun morphDragProgress(
+    progress: Float,
+    screenWidth: Float,
+    frozenScale: Float,
+    startLeft: Float,
+    anchorShift: Float,
+): Float {
+    if (anchorShift == 0f || screenWidth <= 0f) return progress
+    val t = progress.coerceIn(0f, 1f)
+    val fade = if (t <= MORPH_DRAG_TAIL) {
+        t
+    } else {
+        MORPH_DRAG_TAIL + (1f - MORPH_DRAG_TAIL) *
+            (1f - exp(-(t - MORPH_DRAG_TAIL) / (1f - MORPH_DRAG_TAIL)))
+    }
+
+    val shrink = 1f - PREDICTIVE_BACK_SCALE
+    val normalX = startLeft - 0.5f * screenWidth * (1f - frozenScale)
+    val frozenGap = (1f - frozenScale).coerceAtLeast(MIN_PROGRESS)
+
+    fun centerAt(g: Float): Float {
+        val scale = frozenScale * (1f - shrink * g)
+        val fullScale = 1f + (PREDICTIVE_BACK_SCALE - 1f) * g
+        val referenceLeft = (0.5f + anchorShift * g) * screenWidth * (1f - fullScale)
+        val leftAtGesture = startLeft * (1f - g) + referenceLeft * frozenScale
+        val oneMinusScale = (screenWidth * (1f - scale)).coerceAtLeast(1f)
+        val interruptAnchor = (leftAtGesture - normalX) / oneMinusScale
+        val remain = ((1f - scale) / frozenGap).coerceIn(0f, 1f)
+        val anchor = interruptAnchor * remain + 0.5f * (1f - remain)
+        val left = anchor * screenWidth * (1f - scale) + normalX
+        return left + 0.5f * scale * screenWidth
+    }
+
+    val origin = centerAt(0f)
+    val total = centerAt(1f) - origin
+    if (abs(total) < 1f) return progress
+    val dir = if (total < 0f) -1f else 1f
+    val target = fade / MORPH_DRAG_TAIL_END * abs(total)
+
+    val n = MORPH_DRAG_SAMPLES
+    val pos = FloatArray(n + 1)
+    var prev = 0f
+    for (i in 0..n) {
+        val v = (centerAt(i / n.toFloat()) - origin) * dir
+        if (v > prev) prev = v
+        pos[i] = prev
+    }
+    if (prev < 1f) return progress
+
+    var lo = 0
+    var hi = n
+    while (hi - lo > 1) {
+        val mid = (lo + hi) / 2
+        if (pos[mid] <= target) lo = mid else hi = mid
+    }
+    val span = pos[hi] - pos[lo]
+    val frac = if (span < 1e-4f) 0f else ((target - pos[lo]) / span).coerceIn(0f, 1f)
+    return ((lo + frac) / n).coerceIn(0f, 1f)
+}
+
 /** 按卡片占屏比换算缩放：终点是全屏（1），起点是卡片宽度占屏比。 */
 internal fun morphScale(cardRatio: Float, progress: Float): Float =
     cardRatio + (1f - cardRatio) * progress
@@ -194,6 +267,17 @@ private fun visualHeightAt(
         ((sp - circleHold) / (1f - circleHold)).coerceIn(0f, 1f)
 }
 
+/**
+ * 锚点外推的开启程度：起手那一帧（缩放还没掉）恒为 0，往下掉一点就迅速到 1。
+ * 从全屏态起手（frozenScale = 1）时恒为 1，手感和以前完全一样。
+ */
+private fun gestureAnchorFade(scale: Float, frozenScale: Float): Float =
+    if (frozenScale >= 1f - MIN_PROGRESS) {
+        1f
+    } else {
+        ((frozenScale - scale) / (1f - frozenScale)).coerceIn(0f, 1f)
+    }
+
 /** 把 [MorphFrame] 解成一帧 [MorphAnimState]；纯函数，不读任何外部状态。 */
 internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
     if (!(cardWidth > 0f && cardHeight > 0f && screenWidth > 0f)) {
@@ -232,9 +316,6 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
     } else {
         0f
     }
-    // 提交段的续接进度：横向跟展开进度走、纵向跟位移通道走，两条弹簧的刚度不同（250 / 200），
-    // 于是边框不是一条死直线收回去，而是先横后纵、收尾带一点拐弯；都不夹下界，
-    // 收到 0 时各自略冲过 0，落回卡片前有一点 spring 回弹。
     val commitFade = if (midOpen && closing) {
         (p / midOpenProgress.coerceAtLeast(MIN_PROGRESS)).coerceAtMost(1f)
     } else {
@@ -314,9 +395,9 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
                 interruptAnchor * remain + 0.5f * (1f - remain)
             }
         }
-        gestureActive -> 0.5f + anchorShift
+        gestureActive -> 0.5f + anchorShift * gestureAnchorFade(scale, frozenScale)
         closeFromGesture -> 0.5f + anchorShift * p
-        gesture > 0f -> 0.5f + anchorShift
+        gesture > 0f -> 0.5f + anchorShift * gestureAnchorFade(scale, frozenScale)
         else -> 0.5f
     }
 
@@ -514,11 +595,11 @@ fun rememberMorphTransition(
         holdAnchor = gestureMidOpen
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             coroutineScope {
-                if (animProgress.value < FULL_SCALE_EPSILON) {
+                if (animProgress.value < 1f - MIN_PROGRESS) {
                     val (dur, ease) = resumeCurve(animProgress.value, openMillis, OpenEase)
                     launch { animProgress.animateTo(1f, tween(dur, easing = ease)) }
                 }
-                if (animTransY.value < FULL_SCALE_EPSILON) {
+                if (animTransY.value < 1f - MIN_PROGRESS) {
                     val (dur, ease) =
                         resumeCurve(animTransY.value, openTransMillis, TransOpenEase)
                     launch { animTransY.animateTo(1f, tween(dur, easing = ease)) }
@@ -603,7 +684,9 @@ fun rememberMorphTransition(
         if (!currentPredictiveBackEnabled()) return
         if (gestureSkipped) return
 
-        if (!gestureActive && animProgress.value <= 0f && animTransY.value <= 0f) {
+        if (!gestureActive && animProgress.value <= 0f && animTransY.value <= 0f &&
+            !animProgress.isRunning && !animTransY.isRunning
+        ) {
             gestureSkipped = true
             return
         }
@@ -615,21 +698,36 @@ fun rememberMorphTransition(
             gestureMidOpen = animProgress.value < FULL_SCALE_EPSILON ||
                 animTransY.value < FULL_SCALE_EPSILON
             gestureMidOpenProgress = animProgress.value.coerceAtLeast(MIN_PROGRESS)
-            if (gestureMidOpen) {
-                animProgress.stop()
-                animTransY.stop()
-            }
+            animProgress.stop()
+            animTransY.stop()
             gestureEdge = navigationBackState.backSwipeEdge()
         }
         gestureActive = true
-        gestureProgress.snapTo(progress)
-
         val width = screenWidthState.value
         val cardRatio = if (width > 0f) cardWidthState.value / width else 0f
         val baseScale = morphScale(cardRatio, gestureScaleBase)
+        val drag = if (gestureMidOpen) {
+            morphDragProgress(
+                progress = progress,
+                screenWidth = width,
+                frozenScale = baseScale,
+                startLeft = 0.5f * width * (1f - baseScale) +
+                    (cardLeftState.value + cardWidthState.value / 2f - width / 2f) *
+                    (1f - gestureMidOpenProgress),
+                anchorShift = when (gestureEdge) {
+                    EDGE_LEFT -> PREDICTIVE_ANCHOR_SHIFT
+                    EDGE_RIGHT -> -PREDICTIVE_ANCHOR_SHIFT
+                    else -> 0f
+                },
+            )
+        } else {
+            progress
+        }
+        gestureProgress.snapTo(drag)
+
         val targetScale = baseScale * PREDICTIVE_BACK_SCALE
         val targetSp = (targetScale - cardRatio) / (1f - cardRatio)
-        scaleProgress.snapTo(gestureScaleBase + (targetSp - gestureScaleBase) * progress)
+        scaleProgress.snapTo(gestureScaleBase + (targetSp - gestureScaleBase) * drag)
     }
 
     LaunchedEffect(Unit) {

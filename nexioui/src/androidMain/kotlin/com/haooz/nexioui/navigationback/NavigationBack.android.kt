@@ -1,9 +1,11 @@
 package com.haooz.nexioui.navigationback
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventInfo
@@ -24,12 +26,23 @@ actual fun rememberNavigationBack(): NavigationBackState {
     // 手势首帧 touchX / touchY：跟手位移与位移进度的基准（NaN = 无手势）
     val gestureStartX = remember { floatArrayOf(Float.NaN) }
     val gestureStartY = remember { floatArrayOf(Float.NaN) }
+    // 首帧所在边缘。换边即视为新手势：左缘起点套到右缘会算出负位移，进度恒 0。
+    val gestureStartEdge = remember { intArrayOf(NavigationEvent.EDGE_NONE) }
     val currentWindowInfo by rememberUpdatedState(LocalWindowInfo.current)
     // 进度不做平滑——它是整条转场的时间轴
-    // 视觉位移用的进度低通（时序仍读原始进度，避免整段动画变浅）
     val visualProgressSmoother = remember { SwipeSmoother() }
     val swipeXSmoother = remember { SwipeSmoother() }
     val swipeYSmoother = remember { SwipeSmoother() }
+
+    LaunchedEffect(navigationEventState) {
+        snapshotFlow { navigationEventState.transitionState }.collect { transition ->
+            if (transition !is NavigationEventTransitionState.InProgress) {
+                gestureStartX[0] = Float.NaN
+                gestureStartY[0] = Float.NaN
+                gestureStartEdge[0] = NavigationEvent.EDGE_NONE
+            }
+        }
+    }
 
     return remember(navigationEventState) {
         NavigationBackState(
@@ -41,7 +54,7 @@ actual fun rememberNavigationBack(): NavigationBackState {
                     null
                 } else {
                     val widthPx = currentWindowInfo.containerSize.width.toFloat()
-                    val travel = fingerTravelX(event, gestureStartX)
+                    val travel = fingerTravelX(event, gestureStartX, gestureStartEdge)
                     if (travel == null || widthPx <= 0f) {
                         0f
                     } else {
@@ -56,7 +69,7 @@ actual fun rememberNavigationBack(): NavigationBackState {
                     null
                 } else {
                     val widthPx = currentWindowInfo.containerSize.width.toFloat()
-                    val travel = fingerTravelX(event, gestureStartX)
+                    val travel = fingerTravelX(event, gestureStartX, gestureStartEdge)
                     if (travel == null || widthPx <= 0f) {
                         0f
                     } else {
@@ -105,14 +118,6 @@ private fun gestureEvent(state: NavigationEventState<*>): NavigationEvent? {
     } else {
         null
     }
-}
-
-/** 手指自手势起点沿返回方向的水平位移（px） */
-private fun fingerTravelX(event: NavigationEvent, start: FloatArray): Float? {
-    val x = event.touchX
-    if (x <= 0f) return null
-    if (start[0].isNaN()) start[0] = x
-    return if (event.swipeEdge == NavigationEvent.EDGE_RIGHT) start[0] - x else x - start[0]
 }
 
 /**

@@ -3,14 +3,17 @@
 可复用的 Compose Multiplatform 控件库，面向 HyperOS / COUI 风格的手机与平板界面。
 
 > 状态：`0.1.8`，API 仍在收敛，升级前请留意 [CHANGELOG](CHANGELOG.md)。
+>
+> 用 AI 生成界面代码时，先让它读 [AGENT.md](AGENT.md)：那是按「每个组件怎么调、有哪些红线」写的操作手册。
 
 ## 特点
 
-- **一套 API 多端**：控件 API 全部定义在 `commonMain`；平台差异收敛成 12 组 `expect` / `actual`，`jvmMain` 与 `iosMain` 共用 `skikoMain`，Android 走原生 Canvas / `RuntimeShader`。没有 web、没有鸿蒙目标。
+- **一套 API 多端**：控件 API 全部定义在 `commonMain`；平台差异收敛成 12 组 `expect` / `actual`，`jvmMain` 与 `iosMain` 共用 `skikoMain`，Android 走原生 Canvas / `RuntimeShader`。没有 web 目标；鸿蒙不发独立制品，由下游 `ohos/` 工程直接编本仓库源码（`commonMain` + `skikoMain`）。
 - **HyperOS 风格控件**：卡片、按钮、开关、滑块、分段控件、搜索栏、数字选择器、日期区间日历、偏好设置项、顶栏 / 底栏、底部弹窗、对话框等。
 - **液态玻璃材质**：基于 [SoftGlass](https://github.com/HaoZai000/SoftGlass) 的采样与着色器，四档材质由 `NexioMaterial.level` 统一切换。
+- **圆角一律 G2**：所有圆角（卡片、按钮、弹层、屏幕物理圆角、自绘 Path）都走 SoftGlass 的 G2 连续圆角（`Continuity.Default`），曲率连续，不用 `RoundedCornerShape` / `CircleShape` 的圆弧近似。
 - **统一按压反馈**：一套 COUI 光照 shader 做按压高光（Android `RuntimeShader`、桌面 / iOS Skiko `RuntimeEffect`），叠加整块淡色指示器，不使用 Material 水波纹。
-- **滚动与动效**：弹簧回弹 overscroll、`scrollEdge` 滚动边缘状态、滚动触感、共享元素形变、弧形弯折、水波纹、背景特效。
+- **滚动与动效**：弹簧回弹 overscroll、`scrollEdge` 滚动边缘状态、滚动触感、页面栈转场（`navstack`，含视差与玻璃采样信号）、共享元素形变、曲线续接、弧形弯折、水波纹、背景特效。
 
 ## 支持平台
 
@@ -87,7 +90,7 @@ fun App() {
 }
 ```
 
-`NexioTheme` 一并下发语义色板、文字样式、整块淡色按压指示器与弹簧回弹工厂，所以子控件不需要各自再包一层：
+`NexioTheme` 一并下发语义色板、文字样式、`LocalIndication`（整块淡色按压指示器）与 `LocalOverscrollFactory`（弹簧回弹），所以子控件不需要各自再包一层：
 
 ```kotlin
 NexioTheme.colorScheme.primary
@@ -132,6 +135,25 @@ fun Page() {
 
 重录后玻璃会自动重新采样（`LayerBackdrop.contentVersion` 是快照状态，采样节点在绘制期读它），所以不用手动刷新——前提是重录确实发生了。
 
+### 圆角只有一个来源：G2
+
+两库分工是「SoftGlass 出像素、NexioUI 出控件」：采样层、圆角几何、模糊与折射都来自 SoftGlass，NexioUI 只是把 `ContinuousRoundedRectangle` 之类的形状包进各控件。所以自己加容器时也要用同一套形状，不要退回 Compose 的圆弧近似：
+
+```kotlin
+import com.haooz.softglass.shape.*
+
+Modifier.continuousClip(20.dp)                        // 裁剪
+Modifier.continuousSurface(color, 20.dp)              // 裁剪 + 填充
+Modifier.continuousBackground(color, 20.dp)            // 只填充，不裁子节点
+Modifier.continuousBorder(1.dp, color, 20.dp)          // G2 描边：宽、色、半径
+ContinuousCapsule()                                    // 胶囊；1:1 时即正圆
+```
+
+- `RoundedCornerShape`、`CircleShape`、`drawRoundRect`、手写 `Path.addRoundRect` 都不要用：G2 的角是「肩部贝塞尔 → 圆弧 → 肩部贝塞尔」，原生圆角是四分之一圆，混用会在边界看得出错位。
+- 玻璃的 Path 裁剪和 shader 距离场必须传同一个半径与尺寸，否则边界会露一圈 1px 亮边；`Modifier.softGlass` 的场固定按 `Continuity.Default` 求，自定义 `Continuity` 只在 Path / 裁剪侧生效。
+- 屏幕物理圆角走 `ScreenCornerRadiiPx.toShape(density)`，它内部就是 `ContinuousRoundedRectangle`；自绘时用 `Path.addScreenCornerRect(...)` 而不是 `addRoundRect`。
+- 边界：只要圆角是能看见、能被复用的形状（组件外形、裁剪、玻璃 Path、屏幕物理圆角）就必须 G2；进度条轨道、阴影与模糊偏移路径是一次性绘制图元，库内部仍按 `drawRoundRect` 画，业务代码不要照抄那一层。
+
 ### 材质档位
 
 ```kotlin
@@ -140,10 +162,12 @@ NexioMaterial.level = NexioMaterialLevel.Liquid
 
 | 档 | 口径 |
 | --- | --- |
-| `Soft`（默认） | 柔光玻璃：折射 + 方向光全开，模糊 6 / 面板 12 / 弹窗 12 |
-| `Liquid` | 液态玻璃：折射换液态位移场、调色走清透口径，模糊压低到 4 / 8 / 8 |
+| `Soft`（默认） | 柔光玻璃：折射 + 方向光全开，模糊 6 / 面板 12 / 对话框 16 / 底弹层 24 |
+| `Liquid` | 液态玻璃：折射换液态位移场、调色走清透口径，模糊压低到 4 / 8 / 12 / 20 |
 | `Frosted` | 清透磨砂：关折射与边光，底色不降 alpha（drop = 0），模糊照旧 |
 | `None` | 全关：模糊归零、`glassEffectsEnabled = false`，`solidSurfaceAlpha()` 把底色实色化 |
+
+四个模糊半径分别由 `NexioMaterial.glassBlurDp()` / `glassPanelBlurDp()` / `glassDialogBlurDp()` / `glassSheetBlurDp()` 读取，数值只在 SoftGlass 的 `GlassTuning` 里维护，调用点不要自己写 dp。
 
 `NexioMaterial` 是**全局可变单例**（`var level` 是 `mutableStateOf`），不是 CompositionLocal：控件在组合 / 绘制期读它，设置页改一次就全站生效，但无法按页面或按弹层覆盖。`NexioMaterial.chromeGlassStyle(base, isDark, fill, tone)` 是玻璃样式的统一出口，`Liquid` 档的 `liquidRefraction` 与 `liquidClear()` 已在里面处理，`Frosted` / `None` 会把 `refractionScale` 归零并关掉 `edgeHighlight`。
 
@@ -158,13 +182,13 @@ NexioMaterial.level = NexioMaterialLevel.Liquid
 | 顶栏 / 底栏 | `topappbar` `progressiveblurtopbar` `topbarmaterial` `bottombar` `tabletnav` | 折叠顶栏、渐进模糊顶栏、顶栏材质状态、底栏、平板导航 |
 | 按钮与选择 | `button` `textbutton` `iconbutton` `checkbox` `switch` `slider` `capsuleslider` `segmentedcontrol` | 按钮、开关、滑块、胶囊选择器、分段控件 |
 | 输入 | `textfield` `nativetextfield` `searchbar` `numberpicker` `daterangecalendar` | 输入框、原生输入框、搜索栏、数字 / 日期区间选择 |
-| 弹层与导航 | `overlaydialog` `overlaypopup` `blurbottomsheet` `dropdown` `navigationback` | 对话框、弹出菜单、底部弹窗、下拉菜单、预测性返回 |
+| 弹层与导航 | `overlaydialog` `overlaypopup` `blurbottomsheet` `dropdown` `navigationback` `navstack` | 对话框、弹出菜单、底部弹窗、下拉菜单、预测性返回、页面栈转场（视差 / 黑幕 / 转场期圆角裁剪 / 玻璃采样信号） |
 | 偏好设置 | `arrowpreference` `checkboxpreference` `switchpreference` | 设置页条目 |
 | 进度 | `progressbar` `progressindicator` | 进度条、线性 / 环形 / 无限加载指示器 |
-| 动效与特效 | `anim` `motion` `ripple` `background` `window` `colorpalette` | 弹簧、形变转场、弧形弯折、水波纹、背景特效、屏幕圆角、取色器 |
+| 动效与特效 | `anim` `motion` `ripple` `background` `window` `colorpalette` | 弹簧、形变转场、曲线续接（`resumeOnCurve*`）、弧形弯折、水波纹、背景特效、屏幕物理圆角（G2）、取色器 |
 | 图标 | `icon` | 160+ 矢量图标：`NexioIcons.Basic.*` 是 8 个基础集，其余每个名字提供默认与 `Light / Normal / Regular / Medium / Demibold` 五档粗细 |
 
-`couigradientblur`（COUI 两遍可变半径高斯）是内部实现，没有公开入口，供 `ProgressiveBlurTopBar` 的模糊带使用。
+`couigradientblur`（COUI 两遍可变半径高斯）是内部实现：唯一公开的是方向枚举 `CouiGradientDirection`，`Modifier.drawCouiGradientBackdrop(...)` 是 `internal expect`；模糊带本身由 `ProgressiveBlurTopBar` 消费，业务侧不直接调。
 
 ## 几个值得先知道的点
 

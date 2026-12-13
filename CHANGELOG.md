@@ -10,6 +10,11 @@
 - 新增转场信号契约：`LocalPageVisible`（被覆盖时停画）、`LocalContentFrozen`（转场中冻结页内动效）、`LocalMainLayerTranslation`（按窗口坐标采背景时的位移补偿）、`LocalMainLayerRedrawSignal`（归位补一帧重采样）、`Modifier.skipDrawWhen`、`Modifier.clipDuringTransition`。
 - 新增 `resumeOnCurveRange`：`resumeOnCurve` 的反向通道版，支持退场（`invertGlobal`）与最短时长，供派生转场对齐页面栈的续播节奏。
 
+### 文档
+
+- 新增 `AGENT.md`：给 AI 的组件使用手册。§2.5 讲清 SoftGlass 与 NexioUI 的分工并立下「圆角一律 G2」硬约束，§14 红线新增对应条目，§15 速查表补 `softglass.shape` / `softglass.backdrop`。
+- `README.md` 校正：材质档模糊口径（Soft 6 / 12 / 16 / 24，Liquid 4 / 8 / 12 / 20）、组件表补 `navstack` 与 `resumeOnCurve*`、`couigradientblur` 的公开范围（仅方向枚举）、新增「圆角只有一个来源：G2」小节、说明鸿蒙由下游源码复用而非独立制品。
+
 ### 修复
 
 - 预测性返回先左滑再取消、接着从右滑不再跟手：手势起点（`touchX` 与起始边缘）改为离开 `InProgress` 即复位，换边也以当前帧重算，不再拿上一次左缘的起点去算右缘位移（结果为负、进度夹成 0）。

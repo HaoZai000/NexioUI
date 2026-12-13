@@ -78,7 +78,7 @@ private fun forEachFrame(onFrame: (Int, MorphAnimState, MorphFrame) -> Unit) {
     val gestures = floatArrayOf(0f, 0.18f, 0.35f, 1f)
     val bases = floatArrayOf(0.45f, 1f)
     val midOpenProgresses = floatArrayOf(0.3f, 0.45f)
-    val circleHolds = floatArrayOf(0f, 0.35f)
+    val holds = floatArrayOf(0f, 0.35f)
     val followYS = floatArrayOf(0f, 130f)
     val holdAnchors = floatArrayOf(Float.NaN, 0.62f)
     val holdGaps = floatArrayOf(Float.NaN, 250f)
@@ -91,7 +91,7 @@ private fun forEachFrame(onFrame: (Int, MorphAnimState, MorphFrame) -> Unit) {
     for (g in geometries) {
         for (p in progresses) for (ty in transYs) for (sp in scaleProgresses) {
             for (gesture in gestures) for (base in bases) for (mop in midOpenProgresses) {
-                for (hold in circleHolds) for (follow in followYS) for (edge in edges) {
+                for (hold in holds) for (follow in followYS) for (edge in edges) {
                     for (midOpen in flags) for (active in flags) {
                         for (closeFromGesture in flags) for (closing in flags) {
                             for (ha in holdAnchors) for (hg in holdGaps) for (hl in holdLefts) {
@@ -115,8 +115,8 @@ private fun forEachFrame(onFrame: (Int, MorphAnimState, MorphFrame) -> Unit) {
                                     gestureActive = active,
                                     closeFromGesture = closeFromGesture,
                                     closing = closing,
-                                    openCircleHold = hold,
-                                    exitCircleHold = hold,
+                                    openHold = hold,
+                                    exitHold = hold,
                                     edge = edge,
                                     followYRaw = follow,
                                     holdAnchorX = ha,
@@ -161,7 +161,7 @@ private fun forEachCloseYFrame(onFrame: (MorphAnimState) -> Unit) {
                                 progress = p, transY = ty, scaleProgress = sp, gesture = gesture,
                                 gestureScaleBase = base, midOpen = true, midOpenProgress = mop,
                                 gestureActive = false, closeFromGesture = true, closing = true,
-                                openCircleHold = 0f, exitCircleHold = 0f, edge = 2,
+                                openHold = 0f, exitHold = 0f, edge = 2,
                                 followYRaw = follow, holdAnchorX = Float.NaN,
                                 holdClipGap = Float.NaN, holdLeftX = hl, holdTopY = ht,
                                 holdTransY = ty,
@@ -181,7 +181,7 @@ private fun Long.mix(values: List<Float>): Long = values.fold(this) { acc, v -> 
 
 private fun MorphAnimState.fields(): List<Float> = listOf(
     bgAlpha, snapshotAlpha, contentAlpha, translationX, translationY, scale, clipBottom,
-    progress, gesture, anchorX, circleHold, midOpenFade, shapeScale,
+    progress, gesture, anchorX, hold, midOpenFade, shapeScale,
     if (midOpen) 1f else 0f,
 )
 
@@ -215,7 +215,7 @@ private fun clipFields(state: MorphAnimState): List<Float> {
     }
 }
 
-private const val GOLDEN_SOLVE = -4158748710304015003L
-private const val GOLDEN_OTHER = 7934589734222968101L
-private const val GOLDEN_CLIP = -8071100103351804462L
+private const val GOLDEN_SOLVE = 7193407358556403429L
+private const val GOLDEN_OTHER = 7545868596956021989L
+private const val GOLDEN_CLIP = -4317466628296185556L
 private const val GOLDEN_CLOSE_Y = 7606229171440420843L

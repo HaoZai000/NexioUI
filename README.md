@@ -2,7 +2,7 @@
 
 可复用的 Compose Multiplatform 控件库，面向 HyperOS / COUI 风格的手机与平板界面。
 
-> 状态：`0.1.8`，API 仍在收敛，升级前请留意 [CHANGELOG](CHANGELOG.md)。
+> 状态：`0.1.9`，API 仍在收敛，升级前请留意 [CHANGELOG](CHANGELOG.md)。
 >
 > 用 AI 生成界面代码时，先让它读 [AGENT.md](AGENT.md)：那是按「每个组件怎么调、有哪些红线」写的操作手册。
 
@@ -47,7 +47,7 @@ dependencyResolutionManagement {
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("com.github.HaoZai000.NexioUI:nexioui:0.1.8")
+    implementation("com.github.HaoZai000.NexioUI:nexioui:0.1.9")
 }
 ```
 

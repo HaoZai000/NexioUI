@@ -2,7 +2,7 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [0.1.9] - 2026-12-13
 
 ### 新增
 

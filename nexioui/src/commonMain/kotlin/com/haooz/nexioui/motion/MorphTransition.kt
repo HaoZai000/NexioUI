@@ -378,7 +378,10 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
 
     val damping = FOLLOW_Y_DAMPING * gesture
     val followRange = screenHeight * FOLLOW_Y_RANGE
+    val followAtFullGesture =
+        followYRaw * FOLLOW_Y_DAMPING / (1f + abs(followYRaw) / (followRange * FOLLOW_Y_SOFTEN))
     val followY = followYRaw * damping / (1f + abs(followYRaw) / (followRange * FOLLOW_Y_SOFTEN))
+    val followYClose = followAtFullGesture * p.coerceIn(0f, 1f)
 
     val translationY = when {
         midOpen && closing && !holdTopY.isNaN() ->
@@ -389,6 +392,7 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
             normalY + centerHold + followY
         }
         gesture > 0f && !closeFromGesture -> followY
+        closing && closeFromGesture -> normalY + followYClose
         else -> normalY + followY
     }
 

@@ -13,3 +13,6 @@ captures/
 .cxx/
 xcuserdata/
 DerivedData/
+
+# 本机 Gradle daemon JVM 声明（updateDaemonJvm 生成），不入库：CI 用 setup-java 的 JDK
+gradle/gradle-daemon-jvm.properties

@@ -413,13 +413,13 @@ internal fun FooterCard() {
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FlatTextButton("GitHub", onClick = {
-                runCatching { uriHandler.openUri("https://github.com/HaoZai000/NexioUI") }
+                openUriQuietly(uriHandler, "https://github.com/HaoZai000/NexioUI")
             })
             FlatTextButton("README", onClick = {
-                runCatching { uriHandler.openUri("https://github.com/HaoZai000/NexioUI/blob/main/README.md") }
+                openUriQuietly(uriHandler, "https://github.com/HaoZai000/NexioUI/blob/main/README.md")
             })
             FlatTextButton("AGENT.md", onClick = {
-                runCatching { uriHandler.openUri("https://github.com/HaoZai000/NexioUI/blob/main/AGENT.md") }
+                openUriQuietly(uriHandler, "https://github.com/HaoZai000/NexioUI/blob/main/AGENT.md")
             })
         }
     }
@@ -587,5 +587,13 @@ private fun SheetBody(topInset: Dp) {
                 ArrowPreference(title = "颜色字段", summary = "强调色", onClick = {})
             }
         }
+    }
+}
+
+/** 浏览器里没有可用 handler 时 openUri 会抛；画廊点不动就算了。 */
+private fun openUriQuietly(handler: androidx.compose.ui.platform.UriHandler, uri: String) {
+    try {
+        handler.openUri(uri)
+    } catch (_: Throwable) {
     }
 }

@@ -2,7 +2,7 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [0.1.11] - 2026-12-14
 
 ### 新增
 
@@ -14,12 +14,23 @@
 
 ### 修复
 
+- **`MorphTransition` 全屏态松手提交**：跟手期的纵向偏移在提交首帧被整段丢掉（全屏时 `normalY` 恒为 0），页面先归零再开始收；改为 `normalY + followY` 续接，偏移随手势那条 140ms 回零一起收掉，其余帧逐位不变。
 - **`MorphTransition.playClose`**：收尾补复位 `animating` / `closing`。常驻实例（不像 App 那样按需挂载重建）关闭一次后状态卡在 animating，导致再也打不开。
 
 ### 构建
 
 - `settings.gradle.kts`：`repositoriesMode` 从 `FAIL_ON_PROJECT_REPOS` 放宽为 `PREFER_SETTINGS`（Kotlin 的 Node 插件会往工程塞仓库），并补 Node.js / Yarn / Binaryen 三个 Ivy 仓库。
 - `gradle.properties`：`kotlin.js.yarn=false`，Web 前端依赖改走 npm（yarn 路线在本机遇 `kotlinWasmStoreYarnLock inputFile 不存在`）。
+- **依赖跟宿主同批升级**：Kotlin `2.5.0`、Compose Multiplatform `1.13.0`、kotlinx-coroutines `1.11.0`、kotlinx-datetime `0.8.0`；`compileSdk` 提到 `37.1`（1.13 的 AAR 元数据要求），`android { withHostTest {} }` 消掉「commonTest 存在但没开宿主测试」的告警。
+- `compose.*` 访问器在 1.13 标废弃：catalog 增加 `compose-{runtime,foundation,ui,material3,ui-test}` 显式坐标，`nexioui` 与 `:gallery` 全部改走 `libs.compose.*`（`desktop.currentOs` 一并换掉，显式坐标同样带全平台 skiko 二进制）。
+- 适配 1.13 / 2.5 的编译告警：`LocalDate.monthNumber` → `month.number`、`dayOfMonth` → `day`；`@JsFun` 补 `@file:OptIn(ExperimentalWasmJsInterop::class)`；`TextFieldCompat.android.kt` 的四处 `runCatching` 语句改成库内 `ignoreFailure`；`invalidateDrawOnSampleTrack` 显式抑制「返回值未使用」。
+- **AGP `9.5.3` / Gradle `9.9.3`**：与宿主同一批。
+- **测试 API 跟随 1.13**：`runComposeUiTest` 迁到 `androidx.compose.ui.test.v2`（v2 默认 `StandardTestDispatcher`，行为更接近生产）；`jvmTest` 加 `--enable-native-access=ALL-UNNAMED`，消掉 skiko 在 JDK 24+ 的 restricted-method 警告。
+
+### 变更
+
+- **两条 skiko 文本框迁到 `TextFieldState`**（`TextField.skiko.kt` / `NativeTextField.skiko.kt`）：公开签名一字未动（仍是 `value` + `onValueChange`，含 `TextFieldValue` 重载），内部换成 1.13 的 `BasicTextField(state = …)` + `TextFieldDecorator`，`maxLength` 走 `InputTransformation.maxLengthTrim`（语义等同 Android 的 `LengthFilter`，超长截断而非整次作废），`singleLine/maxLines` 换算成 `TextFieldLineLimits`。密码框改用 `BasicSecureTextField` + `TextObfuscationMode.System`（刚敲的字符先亮一下再变圆点，跟 iOS/macOS 原生一致），原先的 `PasswordVisualTransformation` 已随旧签名废弃。
+  - 受控同步规则：外部改值才回灌进 `TextFieldState`（`setTextAndPlaceCursorAtEnd` / `edit`），由输入引起的变化不回灌，否则光标会被顶到末尾；`TextFieldValue` 重载额外记一份「自己刚发出去的值」，避免父层慢一帧时把光标拽回去。
 
 ### 文档
 

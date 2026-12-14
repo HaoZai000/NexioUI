@@ -1,3 +1,6 @@
+// @JsFun 在 Kotlin 2.5 起标 ExperimentalWasmJsInterop。
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+
 package com.haooz.nexioui.gallery
 
 import androidx.compose.animation.core.Animatable

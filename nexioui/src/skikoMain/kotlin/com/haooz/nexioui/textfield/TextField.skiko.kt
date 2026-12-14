@@ -10,12 +10,20 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.maxLengthTrim
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -25,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -39,8 +48,23 @@ import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.shape.continuousBackground
 import com.haooz.softglass.shape.continuousBorder
+import kotlinx.coroutines.flow.collect
 
 private enum class LabelAnimState { Hidden, Placeholder, Normal, Floating }
+
+/**
+ * 行数上限换算：单行走 [TextFieldLineLimits.SingleLine]，多行按调用方给的 min/max 行。
+ */
+private fun lineLimitsOf(singleLine: Boolean, maxLines: Int, minLines: Int): TextFieldLineLimits =
+    if (singleLine) {
+        TextFieldLineLimits.SingleLine
+    } else {
+        TextFieldLineLimits.MultiLine(minHeightInLines = minLines, maxHeightInLines = maxLines)
+    }
+
+/** 未设上限（[Int.MAX_VALUE]）时不挂过滤器，省掉每次输入的缓冲复制。 */
+private fun Int.trimTransformation(): InputTransformation? =
+    if (this >= Int.MAX_VALUE) null else InputTransformation.maxLengthTrim(this)
 
 @Composable
 actual fun TextField(
@@ -67,6 +91,11 @@ actual fun TextField(
     val isFocused = remember { mutableStateOf(false) }
     val lastRequestFocus = remember { mutableStateOf(requestFocus) }
 
+    // 对外仍是受控组件（value + onValueChange），内部走 TextFieldState。
+    val state = rememberTextFieldState(value)
+    val latestValue = rememberUpdatedState(value)
+    val latestOnValueChange = rememberUpdatedState(onValueChange)
+
     // true 时聚焦（键盘随焦点由平台输入法管理）；由 true 变为 false 视为关闭并清除焦点。
     LaunchedEffect(requestFocus) {
         if (requestFocus) {
@@ -80,6 +109,16 @@ actual fun TextField(
         onDispose { focusManager.clearFocus() }
     }
 
+    // 外部改值（清空、程序设值）才回灌；由输入引起的变化不回灌，否则光标会被顶到末尾。
+    LaunchedEffect(value) {
+        if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
+    }
+    // 输入 → 回调。快照流只在 text 变化时发射，选区移动不会把父层状态拖起来。
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }
+            .collect { text -> if (text != latestValue.value) latestOnValueChange.value(text) }
+    }
+
     val themeColor = NexioTheme.colorScheme.primary
     val baseTextColor = textStyle.color.takeIf { it.isSpecified }
         ?: NexioTheme.colorScheme.onSurface
@@ -87,7 +126,7 @@ actual fun TextField(
     val hintColor = NexioTheme.colorScheme.onSurfaceVariantActions
 
     TextFieldShell(
-        text = value,
+        text = state.text.toString(),
         modifier = modifier,
         insideMargin = insideMargin,
         cornerRadius = cornerRadius,
@@ -99,26 +138,25 @@ actual fun TextField(
         trailingIcon = trailingIcon,
     ) {
         BasicTextField(
-            value = value,
-            onValueChange = { onValueChange(if (it.length > maxLength) it.take(maxLength) else it) },
+            state = state,
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(focusRequester)
                 .onFocusChanged { isFocused.value = it.isFocused },
             enabled = enabled,
             readOnly = readOnly,
+            // 与 Android 的 InputFilter.LengthFilter 等价：超长部分截掉，而不是整次输入作废。
+            inputTransformation = maxLength.trimTransformation(),
             textStyle = textStyle.copy(
                 color = textColor,
                 fontWeight = textStyle.fontWeight ?: FontWeight.Medium,
             ),
             cursorBrush = SolidColor(themeColor),
-            singleLine = singleLine,
-            maxLines = maxLines,
-            minLines = minLines,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            decorationBox = { innerTextField ->
+            lineLimits = lineLimitsOf(singleLine, maxLines, minLines),
+            decorator = TextFieldDecorator { innerTextField ->
                 Box(contentAlignment = Alignment.TopStart) {
-                    if (value.isEmpty() && useLabelAsPlaceholder && label.isNotEmpty()) {
+                    if (state.text.isEmpty() && useLabelAsPlaceholder && label.isNotEmpty()) {
                         NexioText(
                             text = label,
                             style = textStyle.copy(
@@ -158,6 +196,12 @@ actual fun TextField(
     val isFocused = remember { mutableStateOf(false) }
     val lastRequestFocus = remember { mutableStateOf(requestFocus) }
 
+    val state = rememberTextFieldState(value.text, value.selection)
+    val latestValue = rememberUpdatedState(value)
+    val latestOnValueChange = rememberUpdatedState(onValueChange)
+    // 自己发出去的值别再回灌：父层慢一帧时回灌会把光标拽回改动之前的位置。
+    val lastEmitted = remember { mutableStateOf<TextFieldValue?>(null) }
+
     LaunchedEffect(requestFocus) {
         if (requestFocus) {
             focusRequester.requestFocus()
@@ -170,6 +214,30 @@ actual fun TextField(
         onDispose { focusManager.clearFocus() }
     }
 
+    LaunchedEffect(value) {
+        if (lastEmitted.value == value) return@LaunchedEffect
+        if (state.text.toString() == value.text && state.selection == value.selection) {
+            return@LaunchedEffect
+        }
+        state.edit {
+            replace(0, length, value.text)
+            selection = TextRange(
+                value.selection.start.coerceIn(0, length),
+                value.selection.end.coerceIn(0, length),
+            )
+        }
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { TextFieldValue(state.text.toString(), state.selection) }
+            .collect { tv ->
+                lastEmitted.value = tv
+                val current = latestValue.value
+                if (tv.text != current.text || tv.selection != current.selection) {
+                    latestOnValueChange.value(tv)
+                }
+            }
+    }
+
     val themeColor = NexioTheme.colorScheme.primary
     val baseTextColor = textStyle.color.takeIf { it.isSpecified }
         ?: NexioTheme.colorScheme.onSurface
@@ -177,7 +245,7 @@ actual fun TextField(
     val hintColor = NexioTheme.colorScheme.onSurfaceVariantActions
 
     TextFieldShell(
-        text = value.text,
+        text = state.text.toString(),
         modifier = modifier,
         insideMargin = insideMargin,
         cornerRadius = cornerRadius,
@@ -189,8 +257,7 @@ actual fun TextField(
         trailingIcon = trailingIcon,
     ) {
         BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
+            state = state,
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(focusRequester)
@@ -202,14 +269,12 @@ actual fun TextField(
                 fontWeight = textStyle.fontWeight ?: FontWeight.Medium,
             ),
             cursorBrush = SolidColor(themeColor),
-            singleLine = singleLine,
-            maxLines = maxLines,
-            minLines = minLines,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            decorationBox = { innerTextField ->
+            lineLimits = lineLimitsOf(singleLine, maxLines, minLines),
+            decorator = TextFieldDecorator { innerTextField ->
                 // 占位符贴顶，与 Android 原生 hint 位置一致
                 Box(contentAlignment = Alignment.TopStart) {
-                    if (value.text.isEmpty() && useLabelAsPlaceholder && label.isNotEmpty()) {
+                    if (state.text.isEmpty() && useLabelAsPlaceholder && label.isNotEmpty()) {
                         NexioText(
                             text = label,
                             style = textStyle.copy(

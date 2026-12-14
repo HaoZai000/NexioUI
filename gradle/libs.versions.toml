@@ -1,11 +1,11 @@
 # NexioUI - 依赖版本目录
 [versions]
-agp = "9.4.0"
-kotlin = "2.4.10"
-composeMultiplatform = "1.12.2"
-kotlinxCoroutines = "1.9.0"
-kotlinxDatetime = "0.6.2"
-softglass = "0.1.8"
+agp = "9.5.3"
+kotlin = "2.5.0"
+composeMultiplatform = "1.13.0"
+kotlinxCoroutines = "1.11.0"
+kotlinxDatetime = "0.8.0"
+softglass = "0.1.9"
 navigationevent = "1.1.2"
 
 [libraries]
@@ -13,6 +13,12 @@ kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-c
 kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinxDatetime" }
 softglass = { module = "com.github.HaoZai000.SoftGlass:softglass", version.ref = "softglass" }
 navigationevent-compose = { module = "androidx.navigationevent:navigationevent-compose", version.ref = "navigationevent" }
+
+compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "composeMultiplatform" }
+compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeMultiplatform" }
+compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composeMultiplatform" }
+compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeMultiplatform" }
+compose-ui-test = { module = "org.jetbrains.compose.ui:ui-test", version.ref = "composeMultiplatform" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

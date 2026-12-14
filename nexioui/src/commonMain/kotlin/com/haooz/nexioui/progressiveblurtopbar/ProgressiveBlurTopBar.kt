@@ -74,6 +74,9 @@ val NoStatusBarBlurReduction: Dp = 8.dp
 internal fun Modifier.invalidateDrawOnState(read: () -> Unit): Modifier =
     this then InvalidateDrawOnStateElement(read)
 
+// track() 的返回值只为「读到状态、让 draw 失效」这一副作用存在，丢弃是故意的；
+// 显式抑制，免得每次编译都报「返回值未使用」。
+@Suppress("RETURN_VALUE_NOT_USED_COERCION")
 internal fun Modifier.invalidateDrawOnSampleTrack(track: () -> Float): Modifier =
     invalidateDrawOnState { track() }
 

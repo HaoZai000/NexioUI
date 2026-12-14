@@ -7,6 +7,7 @@ import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.ChevronBackward
 import com.haooz.nexioui.icon.extended.ChevronForward
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.number
 
 /** [DateRangeCalendar] 的默认尺寸、颜色与内置图标。 */
 object DateRangeCalendarDefaults {
@@ -46,8 +47,8 @@ data class CalendarStrings(
     /** 双日期角色之间的连接符。 */
     val dateSeparator: String = "–",
     val formatDate: (LocalDate) -> String = { date ->
-        "${date.year}-${date.monthNumber.toString().padStart(2, '0')}-" +
-            date.dayOfMonth.toString().padStart(2, '0')
+        "${date.year}-${date.month.number.toString().padStart(2, '0')}-" +
+            date.day.toString().padStart(2, '0')
     },
 ) {
     companion object {

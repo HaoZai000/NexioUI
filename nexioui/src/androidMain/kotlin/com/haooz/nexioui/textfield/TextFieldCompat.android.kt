@@ -18,8 +18,16 @@ private val supportsWeightedTypeface: Boolean
 private val supportsTextDrawables: Boolean
     get() = Build.VERSION.SDK_INT >= 29
 
-/** 按 fontWeight(1..1000) 设置 [TextView.typeface]。 */
-internal fun TextView.applyWeightedTypeface(base: Typeface?, weight: Int) {
+/**
+ * 按 fontWeight(1..1000) 设置 [TextView.typeface]。
+ *
+ * [weight] 为 `null` 表示调用方没指定字重：此时**保持控件原有 typeface**（跟随系统字体与主题），
+ * 一个字节都不改。不给默认档位是有原因的——`sans-serif` 主族在多数 ROM 上只有 400 一档真实字面
+ * （HyperOS 上就是 Roboto-Regular，MiSans 只挂在 `lang="zh"` 的 fallback 上），
+ * 强行要 500 只能取最接近的 400，个别机型还会合成加粗，数字看着比周围文字更糊。
+ */
+internal fun TextView.applyWeightedTypeface(base: Typeface?, weight: Int?) {
+    if (weight == null) return
     typeface = if (supportsWeightedTypeface) {
         Typeface.create(base, weight, false)
     } else {
@@ -34,10 +42,19 @@ private fun legacyStyleForWeight(weight: Int): Int =
 /** 给系统光标与选择手柄统一着色（API 29+；低版本静默跳过）。 */
 internal fun TextView.applySelectionHandlesTint(color: Int) {
     if (!supportsTextDrawables) return
-    runCatching { textCursorDrawable?.setTint(color) }
-    runCatching { textSelectHandle?.setTint(color) }
-    runCatching { textSelectHandleLeft?.setTint(color) }
-    runCatching { textSelectHandleRight?.setTint(color) }
+    // 光标与手柄是系统内部 Drawable，个别 ROM 上 setTint 会抛；逐个兜住，一个失败不影响其余。
+    ignoreFailure { textCursorDrawable?.setTint(color) }
+    ignoreFailure { textSelectHandle?.setTint(color) }
+    ignoreFailure { textSelectHandleLeft?.setTint(color) }
+    ignoreFailure { textSelectHandleRight?.setTint(color) }
+}
+
+/** 只求别崩的调用：异常丢弃（与 App 侧同名工具同义，库内不引 :core）。 */
+private inline fun ignoreFailure(block: () -> Unit) {
+    try {
+        block()
+    } catch (_: Throwable) {
+    }
 }
 
 /**

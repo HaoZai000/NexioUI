@@ -27,7 +27,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -122,9 +121,8 @@ actual fun NativeTextField(
                 setHintTextColor(hintColor.toArgb())
                 textSize = textStyle.fontSize.value
 
-                // 未指定字重时取 Medium，与 skiko 兜底实现保持一致
-                val weight = textStyle.fontWeight?.weight ?: FontWeight.Medium.weight
-                applyWeightedTypeface(typeface, weight)
+                // 调用方没指定字重就不覆盖，跟随系统字体（详见 applyWeightedTypeface）
+                applyWeightedTypeface(typeface, textStyle.fontWeight?.weight)
 
                 // 多行必须带 MULTI_LINE 标志，否则输入法只给「完成」不换行
                 val baseType = when (keyboardOptions.keyboardType) {

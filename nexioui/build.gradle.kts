@@ -2,7 +2,7 @@
 // 所有实现位于 commonMain，Android / JVM / iOS / 鸿蒙共用同一份源码。
 
 group = "com.haooz.nexioui"
-version = "0.1.10"
+version = "0.1.11"
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -22,8 +22,15 @@ kotlin {
     }
     android {
         namespace = "com.haooz.nexioui"
-        compileSdk = 37
+        // Compose 1.13 的 AAR 元数据要求 compileSdk ≥ 37.1
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 1
+            }
+        }
         minSdk = 26
+        // commonTest 存在但不声明 host test，AGP 会告警。
+        withHostTest {}
     }
     jvm()
     if (buildIos) {
@@ -55,9 +62,9 @@ kotlin {
         }
 
         commonMain.dependencies {
-            api(compose.foundation)
-            api(compose.ui)
-            api(compose.material3)
+            api(libs.compose.foundation)
+            api(libs.compose.ui)
+            api(libs.compose.material3)
             api(libs.softglass)
             implementation(libs.navigationevent.compose)
             implementation(libs.kotlinx.coroutines.core)
@@ -67,9 +74,11 @@ kotlin {
             implementation(kotlin("test"))
         }
         jvmTest.dependencies {
-            implementation(compose.desktop.currentOs)
+            // 显式坐标同样带全平台 skiko 二进制。
+            implementation(libs.compose.ui)
+            implementation(libs.compose.foundation)
             // 手势 / 布局契约测试（runComposeUiTest）
-            implementation("org.jetbrains.compose.ui:ui-test:${libs.versions.composeMultiplatform.get()}")
+            implementation(libs.compose.ui.test)
         }
     }
 }
@@ -101,4 +110,9 @@ publishing {
             }
         }
     }
+}
+
+// skiko 用 System.load 加载本地库；JDK 24+ 不带这个开关会打 restricted method 警告。
+tasks.withType<Test>().configureEach {
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }

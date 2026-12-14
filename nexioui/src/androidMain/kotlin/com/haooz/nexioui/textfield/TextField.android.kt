@@ -160,7 +160,6 @@ actual fun TextField(
     val textColor = textStyle.color.takeIf { it != Color.Unspecified }
         ?: NexioTheme.colorScheme.onSurface
     val hintColor = NexioTheme.colorScheme.onSurfaceVariantActions
-    val weight = textStyle.fontWeight?.weight ?: FontWeight.Medium.weight
 
     Box(
         modifier = modifier
@@ -217,7 +216,8 @@ actual fun TextField(
                                 setTextColor(textColor.toArgb())
                                 setHintTextColor(hintColor.toArgb())
                                 textSize = textStyle.fontSize.value
-                                applyWeightedTypeface(typeface, weight)
+                                // 调用方没指定字重就不覆盖，跟随系统（详见 applyWeightedTypeface）
+                                applyWeightedTypeface(typeface, textStyle.fontWeight?.weight)
 
                                 // 多行必须带 MULTI_LINE 标志，否则输入法只给「完成」不换行；
                                 // 单行才用「完成」收起键盘。
@@ -383,7 +383,6 @@ actual fun TextField(
     val textColor = textStyle.color.takeIf { it != Color.Unspecified }
         ?: NexioTheme.colorScheme.onSurface
     val hintColor = NexioTheme.colorScheme.onSurfaceVariantActions
-    val weight = textStyle.fontWeight?.weight ?: FontWeight.Medium.weight
 
     Box(
         modifier = modifier
@@ -440,7 +439,8 @@ actual fun TextField(
                                 setTextColor(textColor.toArgb())
                                 setHintTextColor(hintColor.toArgb())
                                 textSize = textStyle.fontSize.value
-                                applyWeightedTypeface(typeface, weight)
+                                // 调用方没指定字重就不覆盖，跟随系统（详见 applyWeightedTypeface）
+                                applyWeightedTypeface(typeface, textStyle.fontWeight?.weight)
 
                                 inputType = if (singleLine) {
                                     InputType.TYPE_CLASS_TEXT

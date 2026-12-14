@@ -44,6 +44,8 @@ import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.shape.ContinuousCapsule
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.Month
+import kotlinx.datetime.number
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.isoDayNumber
 
@@ -92,7 +94,7 @@ fun DateRangeCalendar(
     val scheme = NexioTheme.colorScheme
     val anchor = initialMonth ?: selectedStart ?: selectedEnd
     var viewYear by remember(resetKey) { mutableIntStateOf(anchor?.year ?: 1970) }
-    var viewMonth by remember(resetKey) { mutableIntStateOf(anchor?.monthNumber ?: 1) }
+    var viewMonth by remember(resetKey) { mutableIntStateOf(anchor?.month?.number ?: 1) }
     var pendingStart by remember { mutableStateOf<LocalDate?>(null) }
     LaunchedEffect(resetKey) { pendingStart = null }
 
@@ -213,7 +215,7 @@ fun DualDateCalendar(
     val resolvedPrimaryColor =
         if (primaryColor == Color.Unspecified) scheme.primary else primaryColor
     var viewYear by remember(resetKey) { mutableIntStateOf(primaryDate.year) }
-    var viewMonth by remember(resetKey) { mutableIntStateOf(primaryDate.monthNumber) }
+    var viewMonth by remember(resetKey) { mutableIntStateOf(primaryDate.month.number) }
     // true = 下一次点击改主日期，false = 改次日期
     var editingPrimary by remember(resetKey) { mutableStateOf(!startWithSecondary) }
 
@@ -540,7 +542,7 @@ private fun CalendarDayCell(
             contentAlignment = Alignment.Center,
         ) {
             NexioText(
-                text = date.dayOfMonth.toString(),
+                text = date.day.toString(),
                 style = NexioTheme.textStyles.body2,
                 fontSize = 14.sp,
                 fontWeight = if (style.fill != null) FontWeight.Medium else FontWeight.Normal,
@@ -552,11 +554,11 @@ private fun CalendarDayCell(
 
 /** 本月天数：用「下个月 1 号 - 本月 1 号」算，避免引入平台日期库。 */
 private fun LocalDate.lengthOfMonth(): Int {
-    val first = LocalDate(year, monthNumber, 1)
-    val next = if (monthNumber == 12) {
-        LocalDate(year + 1, 1, 1)
+    val first = LocalDate(year, month, 1)
+    val next = if (month.number == 12) {
+        LocalDate(year + 1, Month.JANUARY, 1)
     } else {
-        LocalDate(year, monthNumber + 1, 1)
+        LocalDate(year, month.number + 1, 1)
     }
     return first.daysUntil(next)
 }

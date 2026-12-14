@@ -23,9 +23,9 @@ kotlin {
     sourceSets {
         wasmJsMain.dependencies {
             implementation(project(":nexioui"))
-            implementation(compose.runtime)
-            implementation(compose.foundation)
-            implementation(compose.ui)
+            implementation(libs.compose.runtime)
+            implementation(libs.compose.foundation)
+            implementation(libs.compose.ui)
             // 日历组件用 kotlinx-datetime 的 LocalDate，画廊要直接传值
             implementation(libs.kotlinx.datetime)
         }

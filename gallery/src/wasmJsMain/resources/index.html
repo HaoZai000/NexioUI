@@ -14,9 +14,71 @@
             -webkit-font-smoothing: antialiased;
         }
         canvas { display: block; }
+        #fallback {
+            display: none;
+            position: fixed;
+            inset: 0;
+            padding: 24px;
+            box-sizing: border-box;
+            color: #e8eaed;
+            font: 15px/1.7 -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+            overflow: auto;
+        }
+        #fallback .box {
+            max-width: 560px;
+            margin: 12vh auto 0;
+            background: #15171c;
+            border: 1px solid #2a2d34;
+            border-radius: 20px;
+            padding: 28px 26px;
+        }
+        #fallback h1 { font-size: 20px; margin: 0 0 12px; }
+        #fallback p { margin: 0 0 10px; color: #b6bac2; }
+        #fallback ul { margin: 0 0 12px; padding-left: 20px; color: #b6bac2; }
+        #fallback code { color: #8ab4f8; }
     </style>
 </head>
 <body>
-<script src="gallery.js"></script>
+<div id="fallback">
+    <div class="box">
+        <h1>当前浏览器无法运行本画廊</h1>
+        <p>本页不是截图，而是由 Kotlin/Wasm 在浏览器里真绘，需要引擎支持 <code>WebAssembly GC</code>。你的浏览器内核过旧或未开启该能力，因此无法加载。</p>
+        <ul>
+            <li>Chrome / Edge <b>119+</b></li>
+            <li>Firefox <b>120+</b></li>
+            <li>Safari <b>18.2+</b>（macOS 15.2+ / iOS 18.2+）</li>
+        </ul>
+        <p>小米等国产浏览器若自带内核较旧可能不支持，请改用 Chrome 或 Edge 打开；Safari 请先升级系统/浏览器到上述版本。</p>
+    </div>
+</div>
+<script>
+    // 能力自检：编译一个只含 struct 类型的最小 WasmGC 模块，validate 通过才代表引擎支持 GC。
+    function supportsWasmGC() {
+        try {
+            var bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 3, 1, 95, 0]);
+            return typeof WebAssembly !== 'undefined' && WebAssembly.validate(bytes);
+        } catch (e) {
+            return false;
+        }
+    }
+    function showFallback() {
+        document.getElementById('fallback').style.display = 'block';
+    }
+    if (supportsWasmGC()) {
+        var s = document.createElement('script');
+        s.src = 'gallery.js';
+        s.onerror = showFallback;
+        document.body.appendChild(s);
+        // 加载后仍崩（如缺异常处理提案）也给出提示，而不是留一片空白。
+        window.addEventListener('error', function () {
+            if (!document.querySelector('canvas')) showFallback();
+        });
+        window.addEventListener('unhandledrejection', function () {
+            if (!document.querySelector('canvas')) showFallback();
+        });
+    } else {
+        showFallback();
+    }
+</script>
 </body>
 </html>

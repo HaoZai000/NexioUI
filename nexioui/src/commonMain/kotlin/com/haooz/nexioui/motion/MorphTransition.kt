@@ -99,6 +99,10 @@ private const val FOLLOW_Y_DAMPING = 0.65f
 private const val FOLLOW_Y_RANGE = 0.25f
 private const val FOLLOW_Y_SOFTEN = 6.5f
 
+/** 段锁胶囊：展开阶段锁胶囊的默认进度上限（hold = true 时生效）。 */
+const val HoldOpenDefault = 0.16f
+/** 段锁胶囊：收起阶段锁胶囊的默认进度上限（hold = true 时生效）。 */
+const val HoldExitDefault = 0.2f
 /** 页面展开时长。 */
 const val MORPH_OPEN_MILLIS = 580
 
@@ -524,11 +528,12 @@ class MorphTransition internal constructor(
  * @param onBack 收起动画结束后回调
  * @param interceptBack 返回被拦截时调用，返回 true 表示已处理
  * @param embedded 内嵌模式（平板右栏）：直接到全屏静态态，不播形变、不拦返回
- * @param autoStart 为 false 时先停在起点，由调用方放行，避免动画首帧出现空洞。
+ * @param autoStart 为 false 时先停在起点，由调用方放行，避免动画首帧出现空洞
  * @param predictiveBackEnabled 是否启用预测性返回（绘制期读取）
  * @param speed 时长速率倍率，1 为全屏页基准
- * @param openHold 展开时进度不大于该值的这一段锁成胶囊，0 表示不启用
- * @param exitHold 收起时进度不大于该值的这一段同样锁成胶囊，0 表示不启用
+ * @param hold 是否启用「段锁胶囊」
+ * @param openHold 启用 [hold] 后，展开阶段进度不大于该值的一段锁成胶囊
+ * @param exitHold 启用 [hold] 后，收起阶段进度不大于该值的一段同样锁成胶囊
  */
 @Composable
 fun rememberMorphTransition(
@@ -547,8 +552,9 @@ fun rememberMorphTransition(
     autoStart: Boolean = true,
     predictiveBackEnabled: () -> Boolean = { true },
     speed: Float = 1f,
-    openHold: Float = 0f,
-    exitHold: Float = 0f,
+    hold: Boolean = false,
+    openHold: Float = HoldOpenDefault,
+    exitHold: Float = HoldExitDefault,
 ): MorphTransition {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -596,6 +602,7 @@ fun rememberMorphTransition(
     val screenWidthState = rememberUpdatedState(screenWidth)
     val screenHeightState = rememberUpdatedState(screenHeight)
     val embeddedState = rememberUpdatedState(embedded)
+    val holdState = rememberUpdatedState(hold)
     val openHoldState = rememberUpdatedState(openHold)
     val exitHoldState = rememberUpdatedState(exitHold)
 
@@ -669,6 +676,9 @@ fun rememberMorphTransition(
             if (backgroundTail > 0) delay(backgroundTail.milliseconds)
             gestureMidOpen = false
             onBeforeFinish?.invoke()
+            // 收完必须放开 animating，否则下一次 autoStart 会被这里的守卫永久挡掉。
+            animatingState.value = false
+            closing = false
             currentOnBack()
         }
     }
@@ -798,8 +808,8 @@ fun rememberMorphTransition(
                 gestureActive = gestureActive,
                 closeFromGesture = closeFromGesture,
                 closing = closing,
-                openHold = openHoldState.value,
-                exitHold = exitHoldState.value,
+                openHold = if (holdState.value) openHoldState.value else 0f,
+                exitHold = if (holdState.value) exitHoldState.value else 0f,
                 edge = gestureEdge,
                 followYRaw = followYRawHolder[0],
                 holdAnchorX = if (holdAnchor) gestureAnchorHolder[0] else Float.NaN,

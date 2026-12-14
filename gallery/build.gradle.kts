@@ -26,6 +26,8 @@ kotlin {
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.ui)
+            // 日历组件用 kotlinx-datetime 的 LocalDate，画廊要直接传值
+            implementation(libs.kotlinx.datetime)
         }
     }
 }

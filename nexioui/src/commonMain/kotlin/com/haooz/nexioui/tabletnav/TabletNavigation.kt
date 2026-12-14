@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -147,6 +148,7 @@ data class TabletNavItem(
  * @param screenCornerRadiusPx 屏幕圆角（px）；0 表示取不到，按默认基准收角。
  * @param navigationLabel 展开 / 折叠按钮的无障碍描述。
  * @param backToNow 底部插槽；null 时不显示。
+ * @param topInset 面板与胶囊的顶部留白；null 时跟随状态栏，读不到状态栏用 36dp 兜底。
  */
 @Composable
 fun TabletNavigation(
@@ -159,6 +161,7 @@ fun TabletNavigation(
     screenCornerRadiusPx: Float = 0f,
     navigationLabel: String = "",
     backToNow: (@Composable () -> Unit)? = null,
+    topInset: Dp? = null,
 ) {
     val isDark = NexioTheme.isDark
     val density = LocalDensity.current
@@ -239,7 +242,7 @@ fun TabletNavigation(
     }
 
     val statusBarPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val topPadding = if (statusBarPadding > 0.dp) statusBarPadding else 36.dp
+    val topPadding = topInset ?: if (statusBarPadding > 0.dp) statusBarPadding else 36.dp
 
     val capsuleWidthPx = with(density) {
         (TabletNavDefaults.TopBarPad * 2 + TabletNavDefaults.TopBarButtonWidth +

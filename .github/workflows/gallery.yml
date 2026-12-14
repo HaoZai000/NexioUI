@@ -54,6 +54,8 @@ jobs:
       - name: Disable Jekyll
         run: touch nexioui/gallery/build/dist/wasmJs/productionExecutable/.nojekyll
       - uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: nexioui/gallery/build/dist/wasmJs/productionExecutable

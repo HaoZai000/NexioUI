@@ -31,8 +31,10 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 
 /** 快照的源区域：指定了 [TransitionLayerSnapshot.bounds] 用 bounds，否则取整层尺寸。 */
 internal fun snapshotSourceBounds(snapshot: TransitionLayerSnapshot): Rect =
@@ -42,6 +44,18 @@ internal fun snapshotSourceBounds(snapshot: TransitionLayerSnapshot): Rect =
         snapshot.layer.size.width.toFloat(),
         snapshot.layer.size.height.toFloat(),
     )
+
+/**
+ * 底部拉伸取样时沿轮廓向内收的像素数（行、列各收这么多）。
+ *
+ * 轮廓最外一行 / 一列都是与背景混合的抗锯齿像素：圆角弧接近水平处要向上收行，接近竖直处
+ * 还要向左右收列，否则拉伸带里会混进一段底色而不是快照里的卡片色。
+ */
+private const val EDGE_SAMPLE_INSET = 2
+
+/** 轮廓行 [contour] 沿路径向内（向上）退 [EDGE_SAMPLE_INSET] 行，取纯卡内色。 */
+private fun edgeSampleRow(contour: Int, height: Int): Int =
+    (contour - EDGE_SAMPLE_INSET).coerceIn(0, (height - 1).coerceAtLeast(0))
 
 /** 有光栅化副本就画它，否则重放源图层。 */
 internal fun DrawScope.drawSnapshot(snapshot: TransitionLayerSnapshot) {
@@ -89,6 +103,34 @@ suspend fun TransitionLayerSnapshot.freezeSource() {
 }
 
 /**
+ * 按 [shape] 的 G2 轮廓录一帧，轮廓外不落像素。
+ */
+fun GraphicsLayer.recordShaped(
+    density: Density,
+    layoutDirection: LayoutDirection,
+    size: IntSize,
+    shape: Shape,
+    block: DrawScope.() -> Unit,
+) {
+    record(density, layoutDirection, size) {
+        val outline = shape.createOutline(
+            Size(size.width.toFloat(), size.height.toFloat()),
+            layoutDirection,
+            this,
+        )
+        clipPath(Path().apply { addOutline(outline) }) { block() }
+    }
+}
+
+/** [recordShaped] 的绘制期版本：密度、布局方向、尺寸都取当前 [DrawScope]。 */
+fun DrawScope.recordShaped(
+    layer: GraphicsLayer,
+    shape: Shape,
+    size: IntSize = IntSize(this.size.width.toInt(), this.size.height.toInt()),
+    block: DrawScope.() -> Unit,
+) = layer.recordShaped(drawContext.density, layoutDirection, size, shape, block)
+
+/**
  * 用源卡片快照铺成形变页面的底：外轮廓按 [sourceShape] 贴图，外层 `morphClip`
  * 仍负责逐帧变化的可见边界。
  *
@@ -128,6 +170,9 @@ internal fun CacheDrawScope.morphSnapshotPainter(
     val mid = source.height / 2f
     val edge = obtainGraphicsLayer()
     val width = source.width.toInt().coerceAtLeast(1)
+    // 圆角弧接近竖直的一小段贴着左右边缘：只向上退行，取到的还是与背景混合的抗锯齿像素，
+    // 拉伸带里就会混进一段底色。取样列也要往形状内侧收，收过的列单独成段。
+    val xInset = EDGE_SAMPLE_INSET.coerceAtMost((width - 1) / 2)
     val frozen = snapshot.frozen
     edge.record(size = IntSize(width, 1)) {
         // 圆钮直接用圆方程，避免把圆弧转成二次曲线时引入采样误差。
@@ -137,32 +182,44 @@ internal fun CacheDrawScope.morphSnapshotPainter(
             is Outline.Generic -> PathHitTester(path)::contains
         }
         // 沿下轮廓走，每列取最后一个仍在路径内的像素。相邻同高列合并，直边只重放一次。
-        var row = source.height.toInt() - 1
+        // 取样点再往轮廓内侧退：最外一行是与背景混合的抗锯齿像素，直接拉伸就是一条暗边。
+        val height = source.height.toInt()
+        var contour = height - 1
+        var sample = edgeSampleRow(contour, height)
         var start = 0
         fun emit(end: Int) {
             if (start == end) return
+            val dx = when {
+                start < xInset -> xInset
+                start >= width - xInset -> -xInset
+                else -> 0
+            }
+            val srcLeft = (start + dx).coerceIn(0, width - 1)
+            val srcRight = (end + dx).coerceIn(srcLeft + 1, width)
             if (frozen != null) {
                 drawImage(
                     frozen,
-                    srcOffset = IntOffset(source.left.toInt() + start, source.top.toInt() + row),
-                    srcSize = IntSize(end - start, 1),
+                    srcOffset = IntOffset(source.left.toInt() + srcLeft, source.top.toInt() + sample),
+                    srcSize = IntSize(srcRight - srcLeft, 1),
                     dstOffset = IntOffset(start, 0),
+                    dstSize = IntSize(end - start, 1),
                     filterQuality = FilterQuality.None,
                 )
             } else {
                 clipRect(left = start.toFloat(), right = end.toFloat()) {
-                    translate(-source.left, -source.top - row) { drawLayer(snapshot.layer) }
+                    translate(-source.left - dx, -source.top - sample) { drawLayer(snapshot.layer) }
                 }
             }
             start = end
         }
         for (x in 0 until width) {
-            var y = row
+            var y = contour
             while (y > mid.toInt() && !hit(Offset(x + 0.5f, y + 0.5f))) y--
             while (y + 1 < source.height && hit(Offset(x + 0.5f, y + 1.5f))) y++
-            if (y != row) {
+            if (y != contour || x == xInset || x == width - xInset) {
                 emit(x)
-                row = y
+                contour = y
+                sample = edgeSampleRow(y, height)
             }
         }
         emit(width)

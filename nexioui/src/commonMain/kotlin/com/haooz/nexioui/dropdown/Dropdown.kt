@@ -350,10 +350,10 @@ object DropdownDefaults {
     fun dropdownColors(
         contentColor: Color = NexioTheme.colorScheme.onSurfaceContainer,
         summaryColor: Color = NexioTheme.colorScheme.onSurfaceVariantSummary,
-        containerColor: Color = NexioTheme.colorScheme.surfaceContainer,
+        containerColor: Color = Color.Transparent,
         selectedContentColor: Color = NexioTheme.colorScheme.primary,
         selectedSummaryColor: Color = NexioTheme.colorScheme.primary,
-        selectedContainerColor: Color = NexioTheme.colorScheme.surfaceContainer,
+        selectedContainerColor: Color = Color.Transparent,
         selectedIndicatorColor: Color = NexioTheme.colorScheme.primary,
     ): DropdownColors = rememberDropdownColorsImpl(
         contentColor = contentColor,

@@ -39,7 +39,7 @@ fun MirroredSnapshotBackdrop(
 ) {
     val effectSupported = remember { isRenderEffectSupported() }
     // 源区域只算一次，绘制阶段不再分配
-    val source = remember(snapshot) { snapshotSourceBounds(snapshot) }
+    val source = remember(snapshot) { snapshot.sourceBounds }
     // 整屏模糊与 3×3 平铺都是按像素填充的操作：离屏缓冲边长减半后 GPU 成本约降到 1/4，
     // 模糊本身会掩盖降采样差异。没有渲染效果时不需要模糊，也不降采样。
     val resolution = if (effectSupported) 0.5f else 1f

@@ -53,6 +53,8 @@ jobs:
           tail -n 40 gallery.log | cut -c1-400 | sed 's/^/::error::/' || true
       - name: Disable Jekyll
         run: touch nexioui/gallery/build/dist/wasmJs/productionExecutable/.nojekyll
+      # Pages 首次需在仓库 Settings → Pages 把 Source 选成 GitHub Actions；
+      # enablement 只是兜底，GITHUB_TOKEN 通常没有启用 Pages 的管理权限。
       - uses: actions/configure-pages@v5
         with:
           enablement: true

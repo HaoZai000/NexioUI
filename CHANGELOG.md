@@ -7,8 +7,14 @@
 ### 新增
 
 - **`wasmJs` 目标**：`nexioui` 现在带一个 Web 目标，`wasmJsMain` 继承 `skikoMain`，与 Desktop / iOS 共用同一份 Skiko 实现；只有 overscroll 的平台判断补了 `Platform.wasm.kt`（返回 false）。默认开启，`-Pnexioui.wasm=false` 可关（JitPack 发布就关了，省掉 Node / Binaryen 工具链）。
-- **`:gallery` 组件画廊**：Compose for Web（Wasm）应用模块，把库里的真组件直接画在浏览器里——没有截图、没有 CSS 复刻。九段：材质与玻璃 / 容器与骨架 / 文本 / 按钮 / 选择与输入 / 表单与偏好 / 进度 / 浮层 / 导航；页首可切四档材质与深浅色。
+- **`:gallery` 组件画廊**：Compose for Web（Wasm）应用模块，把库里的真组件直接画在浏览器里——没有截图、没有 CSS 复刻。四个真页面（概览 / 组件 / 浮层 / 动画）横向平铺、共享弹簧曲线切换；宽屏走库里的 `TabletNavigation` 侧栏，窄屏走 `BottomBar`。组件页 27 组控件各状态 1:1 照 NexioSchedule 真实用法；动画页三张卡：页面切换（`NexioNavStack`）、Morph 形变（`MorphTransition` 覆盖层 + 快照背景）、材质与阴影渐显（`rememberTopBarMaterialState` + `CollapsibleTopAppBar` 真实接线）。深浅色默认跟随浏览器偏好，玻璃采样层带主题指纹、切深浅色即时重录。
+- **`TabletNavigation.topInset`**：新增可空参数，宿主可自定义侧栏顶部留白（画廊传 16dp）。
+- **`MorphTransition` hold 开关**：`rememberMorphTransition(hold = true)` 替代原先直接传 `openHold` / `exitHold` 的写法，两个默认值提为公开常量 `HoldOpenDefault` / `HoldExitDefault`，仍可单独自定义。
 - **GitHub Pages 发布**：`.github/workflows/gallery.yml` 构建 `:gallery:wasmJsBrowserDistribution` 并发布到 Pages。
+
+### 修复
+
+- **`MorphTransition.playClose`**：收尾补复位 `animating` / `closing`。常驻实例（不像 App 那样按需挂载重建）关闭一次后状态卡在 animating，导致再也打不开。
 
 ### 构建
 

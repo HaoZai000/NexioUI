@@ -389,9 +389,7 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
             normalY + centerHold + followY
         }
         gesture > 0f && !closeFromGesture -> followY
-        // 等宽面板提交时仍带着手指的纵向偏移，随 gesture 回零再放开。
-        closeFromGesture && cardRatio >= FULL_SCALE_EPSILON -> normalY + followY
-        else -> normalY
+        else -> normalY + followY
     }
 
     val shift = anchorShift(edge)

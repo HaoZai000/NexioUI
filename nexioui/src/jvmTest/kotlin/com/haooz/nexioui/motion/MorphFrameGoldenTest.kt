@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import com.haooz.nexioui.ensureSkikoBackend
 import com.haooz.nexioui.window.ScreenCornerRadiiPx
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,6 +52,8 @@ class MorphFrameGoldenTest {
 
     @Test
     fun clipShapeMatchesGolden() {
+        // 圆角外框要构造 Outline，前提是图形后端已注册（见 ensureSkikoBackend 注释）。
+        ensureSkikoBackend()
         var hash = SEED
         forEachFrame { index, state, _ ->
             if (index % 13 == 0) hash = hash.mix(clipFields(state))
@@ -215,7 +218,7 @@ private fun clipFields(state: MorphAnimState): List<Float> {
     }
 }
 
-private const val GOLDEN_SOLVE = 7193407358556403429L
-private const val GOLDEN_OTHER = 7545868596956021989L
+private const val GOLDEN_SOLVE = 5347440052082596837L
+private const val GOLDEN_OTHER = -2290341524086740507L
 private const val GOLDEN_CLIP = -4317466628296185556L
 private const val GOLDEN_CLOSE_Y = 7606229171440420843L

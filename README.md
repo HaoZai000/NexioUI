@@ -8,7 +8,7 @@
 
 ## 特点
 
-- **一套 API 多端**：控件 API 全部定义在 `commonMain`；平台差异收敛成 12 组 `expect` / `actual`，`jvmMain` 与 `iosMain` 共用 `skikoMain`，Android 走原生 Canvas / `RuntimeShader`。没有 web 目标；鸿蒙不发独立制品，由下游 `ohos/` 工程直接编本仓库源码（`commonMain` + `skikoMain`）。
+- **一套 API 多端**：控件 API 全部定义在 `commonMain`；平台差异收敛成 12 组 `expect` / `actual`，`jvmMain` 与 `iosMain` 共用 `skikoMain`，Android 走原生 Canvas / `RuntimeShader`。`wasmJs` 目标同样挂在 `skikoMain` 上，编出来的就是浏览器里直接绘制的那套组件（[组件画廊](#组件画廊) 用的就是它）；鸿蒙不发独立制品，由下游 `ohos/` 工程直接编本仓库源码（`commonMain` + `skikoMain`）。
 - **HyperOS 风格控件**：卡片、按钮、开关、滑块、分段控件、搜索栏、数字选择器、日期区间日历、偏好设置项、顶栏 / 底栏、底部弹窗、对话框等。
 - **液态玻璃材质**：基于 [SoftGlass](https://github.com/HaoZai000/SoftGlass) 的采样与着色器，四档材质由 `NexioMaterial.level` 统一切换。
 - **圆角一律 G2**：所有圆角（卡片、按钮、弹层、屏幕物理圆角、自绘 Path）都走 SoftGlass 的 G2 连续圆角（`Continuity.Default`），曲率连续，不用 `RoundedCornerShape` / `CircleShape` 的圆弧近似。
@@ -22,10 +22,27 @@
 | Android | `android` | minSdk 26；本库以 compileSdk 37 构建 |
 | Desktop | `jvm` | 构建用 JDK 17 |
 | iOS | `iosArm64` / `iosSimulatorArm64` | iOS 15（Kotlin/Native 默认最低版本，本库未覆盖） |
+| Web | `wasmJs` | 浏览器支持 Wasm 即可；ES module + Skiko 渲染，文本不用另配字体 |
 
 依赖（按仓库当前源码）：Compose Multiplatform `1.12.2`、Kotlin `2.4.10`、SoftGlass `0.1.6`、AGP `9.4.0`。`0.1.4` 起制品即按 CMP `1.12.2` 构建。
 
 下游 Android 工程的 `compileSdk` 必须 **≥ 37**：发布出来的 `nexioui-android` AAR 里 `minCompileSdk=37`（SoftGlass 同样如此），低于这个值会在依赖校验阶段直接报错，和在不在本仓库里无关。CMP 1.12 自身另要求 AGP ≥ 8.6。
+
+## 组件画廊
+
+在线地址：<https://haozai000.github.io/NexioUI/>（push 到 `main` 后由 `.github/workflows/gallery.yml` 自动构建发布）。
+
+一页摆开九段：材质与玻璃 / 容器与骨架 / 文本 / 按钮 / 选择与输入 / 表单与偏好 / 进度 / 浮层 / 导航。**没有一张截图，也不是用 CSS 复刻**——每个控件都是 `:nexioui` 的 wasmJs 产物，由 Compose 在浏览器里现场绘制：柔光折射、G2 连续圆角、按压光照都来自真组件，页首切四档材质或深浅色，整页立刻跟着变。
+
+```bash
+./gradlew :gallery:wasmJsBrowserDistribution
+# 产物：gallery/build/dist/wasmJs/productionExecutable/（index.html + gallery.js + skiko.wasm）
+# 本地看：cd 到该目录后 python3 -m http.server 8099
+```
+
+- 源码在 `gallery/src/wasmJsMain/kotlin/com/haooz/nexioui/gallery/`：`GalleryApp.kt`（骨架 / 墙纸 / 纸张 / 侧栏）、`Chrome.kt`（页首、展位、代码块）、`Sections.kt`（九段控件）。
+- 玻璃成立的前提是分层：墙纸与纸张画在 `Modifier.layerBackdrop` 的录制层里，玻璃控件挂在录制层**之外**去采样它，并用 `recordKey` 控制是否重录（写法见 AGENT.md §2.5.2）。
+- 首次构建会由 Kotlin 插件下载 Node 与 Binaryen；`gradle.properties` 里设了 `kotlin.js.yarn=false` 走 npm，`settings.gradle.kts` 里配了 Node.js / Yarn / Binaryen 三个 Ivy 仓库，所以 `repositoriesMode` 从 `FAIL_ON_PROJECT_REPOS` 放宽成了 `PREFER_SETTINGS`。
 
 ## 安装
 

@@ -3,8 +3,8 @@
 本文件是给代码生成代理看的**操作手册**：写 NexioUI 界面之前先读它，按这里的模式调用，不要临场发明 API。
 人类向的功能介绍见 [README.md](README.md)，版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 
-- 包根：`com.haooz.nexioui.*`，全部在 `commonMain`，Android / Desktop / iOS（以及鸿蒙源码变体）共用。
-- 玻璃材质与圆角几何来自独立库 SoftGlass：`com.haooz.softglass.*`。采样层在 `backdrop`（`GlassBackdrop`、`rememberLayerBackdrop`、`Modifier.layerBackdrop`），形状在 `shape`（G2 连续圆角，见 §2.5.1）。
+- 包根：`com.haooz.nexioui.*`，全部在 `commonMain`，Android / Desktop / iOS / Web（wasmJs）以及鸿蒙源码变体共用。
+- 玻璃材质与圆角几何来自独立库 SoftGlass：`com.haooz.softglass.*`。采样层在 `backdrop` / `backdrop.backdrops`（接口 `GlassBackdrop`、`rememberLayerBackdrop`、`Modifier.layerBackdrop`），形状在 `shape`（G2 连续圆角，见 §2.5.1）。
 - 文中的「应用内参考」指 `NexioSchedule/ui-shared` 的真实调用点，可直接照抄结构。
 
 ## 目录
@@ -199,12 +199,17 @@ ContinuousRoundedRectangle(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 0.dp, b
 #### 2.5.2 采样层
 
 ```kotlin
+import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
+import com.haooz.softglass.backdrop.backdrops.layerBackdrop
+
 val pageBackdrop = rememberLayerBackdrop()                 // recordScale 0.1–1，越小越省内存
 Scaffold(modifier = Modifier.layerBackdrop(pageBackdrop)) { ... }
 
 // 弹窗/底部弹层用的采样层：优先复用整页层
 val dialogBackdrop = overlayDialogBackdrop(pageBackdrop)
 ```
+
+注意包名分两层：`rememberLayerBackdrop` / `Modifier.layerBackdrop` 在 `com.haooz.softglass.backdrop.backdrops`，接口 `GlassBackdrop` 在 `com.haooz.softglass.backdrop`。
 
 `recordKey` 一旦给了，key 不变就跳过重录——此时滚动、动画必须靠 `mustRecord` 回调或把状态并进 key，否则玻璃停在旧像素上。
 
@@ -1345,7 +1350,9 @@ OverlayDialog(
 ## 16. 构建与平台
 
 - 依赖坐标：`com.github.HaoZai000.NexioUI:nexioui:<version>`（JitPack），与 SoftGlass 同仓构建；本地有源码时用 `includeBuild` 复合构建。
-- `softglass` 由本库以 `api` 传递，下游不用单独声明；G2 形状的导入前缀是 `com.haooz.softglass.shape`（`ContinuousRoundedRectangle` / `ContinuousCapsule` / `continuousClip` / `continuousSurface` / `continuousBackground` / `continuousBorder`），采样层在 `com.haooz.softglass.backdrop`（`rememberLayerBackdrop` / `layerBackdrop`）。
+- `softglass` 由本库以 `api` 传递，下游不用单独声明；G2 形状的导入前缀是 `com.haooz.softglass.shape`（`ContinuousRoundedRectangle` / `ContinuousCapsule` / `continuousClip` / `continuousSurface` / `continuousBackground` / `continuousBorder`），采样层在 `com.haooz.softglass.backdrop.backdrops`（`rememberLayerBackdrop` / `Modifier.layerBackdrop`；接口 `GlassBackdrop` 在 `com.haooz.softglass.backdrop`，这两个包别混）。
 - Android `compileSdk` 必须 ≥ 37（AAR 内 `minCompileSdk=37`），`minSdk 26`；Desktop 构建用 JDK 17+；iOS 15+。
 - 鸿蒙没有独立制品：`ohos/nexioui` 变体直接编译本仓库 `commonMain` + `skikoMain` 源码，并 mock `androidx.navigationevent`（返回键由宿主 BackDispatcher 消费）。
 - 所有新组件必须写在 `commonMain`；平台差异只允许 `expect/actual`，且 `actual` 放在 `androidMain` / `skikoMain`（`jvmMain`、`iosMain` 继承）。
+- `wasmJs` 目标已开（默认开，`-Pnexioui.wasm=false` 可关）：`wasmJsMain` 也继承 `skikoMain`，所以 JVM / iOS / Web 共用同一份 Skiko 实现；只有 overscroll 这类平台判断需要 `Platform.wasm.kt`。
+- `:gallery` 是 Compose for Web 的组件画廊（wasmJs），由 `.github/workflows/gallery.yml` 发布到 GitHub Pages；画廊里放的是真组件，改完库重新构建即可看到新样子（构建命令 `./gradlew :gallery:wasmJsBrowserDistribution`）。

@@ -30,6 +30,13 @@ kotlin {
         iosArm64()
         iosSimulatorArm64()
     }
+    // Web（Wasm）：给 :gallery 组件画廊在浏览器里原生绘制用。
+    val buildWasm = providers.gradleProperty("nexioui.wasm").getOrElse("true").toBoolean()
+    if (buildWasm) {
+        wasmJs {
+            browser()
+        }
+    }
 
     sourceSets {
         // 桌面 / iOS 共用 Skiko 后端；Android 使用原生 Canvas。
@@ -37,6 +44,9 @@ kotlin {
             dependsOn(commonMain.get())
         }
         getByName("jvmMain").dependsOn(skikoMain)
+        if (buildWasm) {
+            getByName("wasmJsMain").dependsOn(skikoMain)
+        }
         if (buildIos) {
             val iosMain = maybeCreate("iosMain").apply { dependsOn(commonMain.get()) }
             iosMain.dependsOn(skikoMain)

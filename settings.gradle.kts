@@ -17,18 +17,44 @@ plugins {
 }
 
 dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
     repositories {
         google()
         mavenCentral()
         maven("https://jitpack.io") {
             content { includeGroupByRegex("com\\.github\\.HaoZai000.*") }
         }
+        ivy("https://nodejs.org/dist") {
+            name = "Node.js Distributions"
+            patternLayout {
+                artifact("v[revision]/[artifact]-v[revision]-[classifier].[ext]")
+            }
+            metadataSources { artifact() }
+            content { includeModule("org.nodejs", "node") }
+        }
+        ivy("https://github.com/yarnpkg/yarn/releases/download") {
+            name = "Yarn Distributions"
+            patternLayout {
+                artifact("v[revision]/[artifact]-v[revision].[ext]")
+            }
+            metadataSources { artifact() }
+            content { includeModule("com.yarnpkg", "yarn") }
+        }
+        ivy("https://github.com/WebAssembly/binaryen/releases/download") {
+            name = "Binaryen Distributions"
+            patternLayout {
+                artifact("version_[revision]/[artifact]-version_[revision]-[classifier].[ext]")
+            }
+            metadataSources { artifact() }
+            content { includeModule("com.github.webassembly", "binaryen") }
+        }
     }
 }
 
 rootProject.name = "nexioui"
 include(":nexioui")
+// 组件画廊：Compose for Web（Wasm），把真组件直接画在浏览器里，发布到 GitHub Pages。
+include(":gallery")
 
 // 本地有 SoftGlass 源码时走复合构建，否则回落到 JitPack 坐标。
 val softglassSource = file("../softglass")

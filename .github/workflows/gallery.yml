@@ -1,0 +1,70 @@
+name: Gallery
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'gallery/**'
+      - 'nexioui/**'
+      - 'gradle/**'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/gallery.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: gallery-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build wasm gallery
+    runs-on: ubuntu-latest
+    steps:
+      # 两个仓库并排放（nexioui / softglass），settings.gradle.kts 里的
+      # ../softglass 检测才会命中，wasm 目标走源码复合构建。
+      - uses: actions/checkout@v4
+        with:
+          path: nexioui
+      - uses: actions/checkout@v4
+        with:
+          repository: HaoZai000/SoftGlass
+          ref: main
+          path: softglass
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build gallery
+        working-directory: nexioui
+        run: ./gradlew -Pnexioui.ios=false :gallery:wasmJsBrowserDistribution --stacktrace 2>&1 | tee gallery.log
+      - name: Digest failure
+        if: failure()
+        working-directory: nexioui
+        run: |
+          [ -f gallery.log ] || exit 0
+          tail -n 40 gallery.log | cut -c1-400 | sed 's/^/::error::/' || true
+      - name: Disable Jekyll
+        run: touch nexioui/gallery/build/dist/wasmJs/productionExecutable/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: nexioui/gallery/build/dist/wasmJs/productionExecutable
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

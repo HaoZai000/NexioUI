@@ -2,6 +2,24 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [未发布]
+
+### 新增
+
+- **`wasmJs` 目标**：`nexioui` 现在带一个 Web 目标，`wasmJsMain` 继承 `skikoMain`，与 Desktop / iOS 共用同一份 Skiko 实现；只有 overscroll 的平台判断补了 `Platform.wasm.kt`（返回 false）。默认开启，`-Pnexioui.wasm=false` 可关（JitPack 发布就关了，省掉 Node / Binaryen 工具链）。
+- **`:gallery` 组件画廊**：Compose for Web（Wasm）应用模块，把库里的真组件直接画在浏览器里——没有截图、没有 CSS 复刻。九段：材质与玻璃 / 容器与骨架 / 文本 / 按钮 / 选择与输入 / 表单与偏好 / 进度 / 浮层 / 导航；页首可切四档材质与深浅色。
+- **GitHub Pages 发布**：`.github/workflows/gallery.yml` 构建 `:gallery:wasmJsBrowserDistribution` 并发布到 Pages。
+
+### 构建
+
+- `settings.gradle.kts`：`repositoriesMode` 从 `FAIL_ON_PROJECT_REPOS` 放宽为 `PREFER_SETTINGS`（Kotlin 的 Node 插件会往工程塞仓库），并补 Node.js / Yarn / Binaryen 三个 Ivy 仓库。
+- `gradle.properties`：`kotlin.js.yarn=false`，Web 前端依赖改走 npm（yarn 路线在本机遇 `kotlinWasmStoreYarnLock inputFile 不存在`）。
+
+### 文档
+
+- `README.md`：平台表补 Web 行，新增「组件画廊」一节（构建命令、目录结构、分层前提），修正「没有 web 目标」的说法。
+- `AGENT.md`：采样层包名更正为 `com.haooz.softglass.backdrop.backdrops`（`GlassBackdrop` 接口仍在 `com.haooz.softglass.backdrop`），§2.5.2 示例补 import，§16 补 wasm 与画廊说明。
+
 ## [0.1.10] - 2026-12-13
 
 ### 新增

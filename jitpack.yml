@@ -11,5 +11,7 @@ before_install:
   - sed -i 's#https://mirrors.cloud.tencent.com/gradle/#https://services.gradle.org/distributions/#' gradle/wrapper/gradle-wrapper.properties
   - sed -i 's#networkTimeout=10000#networkTimeout=60000#' gradle/wrapper/gradle-wrapper.properties
 
+# wasm 目标默认开启（组件画廊要用），但 JitPack 只发 android / jvm 就够：
+# 关掉 wasm 免得构建机为了 Node / Binaryen 再拉一堆前端工具链。
 install:
-  - ./gradlew :nexioui:publishToMavenLocal -Pnexioui.ios=false
+  - ./gradlew :nexioui:publishToMavenLocal -Pnexioui.ios=false -Pnexioui.wasm=false

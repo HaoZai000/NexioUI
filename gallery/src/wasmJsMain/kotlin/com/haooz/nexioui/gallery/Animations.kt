@@ -16,10 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,14 +54,8 @@ import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.ChevronBackward
 import com.haooz.nexioui.iconbutton.IconButton
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
-import com.haooz.nexioui.motion.MORPH_EXIT_BLUR_MILLIS
-import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
 import com.haooz.nexioui.motion.MirroredSnapshotBackdrop
 import com.haooz.nexioui.motion.MorphTransition
-import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.nexioui.motion.freezeSource
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.nexioui.motion.morphClip
@@ -353,8 +344,6 @@ private fun MorphPhone(width: Dp, height: Dp) {
     var source by remember { mutableStateOf(Rect.Zero) }
     var cardSnapshot by remember { mutableStateOf<TransitionLayerSnapshot?>(null) }
     var pageSnapshot by remember { mutableStateOf<TransitionLayerSnapshot?>(null) }
-    val shrink = remember { Animatable(1f) }
-    val blurDp = remember { Animatable(0f) }
     val pageLayer = rememberGraphicsLayer()
     // 卡片快照专用：整页里只裁命中卡那一块，并按卡的 G2 圆角裁掉卡外底色
     val cardLayer = rememberGraphicsLayer()
@@ -387,38 +376,12 @@ private fun MorphPhone(width: Dp, height: Dp) {
                 pageSnapshot = null
                 cardSnapshot = null
             },
+            // 收起途中点回：宿主撤回退出意图，背景缩放/模糊由 morph 自己接回
+            onReopen = { closing = false },
             autoStart = started,
             predictiveBackEnabled = { false },
             hold = holdCapsule,
         )
-
-        // 背景：快照 1 → 0.9、模糊 0 → 12dp，和库里 morph 的背景节奏同源
-        LaunchedEffect(expanded, closing) {
-            if (expanded && !closing) {
-                launch {
-                    shrink.animateTo(
-                        MORPH_BACKGROUND_SHRINK,
-                        tween(MORPH_BACKGROUND_SCALE_OPEN_MILLIS, easing = OobeQuartOutEasing),
-                    )
-                }
-                launch {
-                    blurDp.animateTo(
-                        12f,
-                        tween(MORPH_OPEN_MILLIS, easing = OobeQuartOutEasing),
-                    )
-                }
-            } else if (closing) {
-                launch {
-                    shrink.animateTo(
-                        1f,
-                        tween(MORPH_BACKGROUND_SCALE_EXIT_MILLIS, easing = OobeQuartOutEasing),
-                    )
-                }
-                launch {
-                    blurDp.animateTo(0f, tween(MORPH_EXIT_BLUR_MILLIS, easing = OobeQuartOutEasing))
-                }
-            }
-        }
 
         Box(Modifier.fillMaxSize().onGloballyPositioned { rootCoords[0] = it }) {
             val root: () -> LayoutCoordinates? = { rootCoords[0] }
@@ -500,9 +463,9 @@ private fun MorphPhone(width: Dp, height: Dp) {
                 pageSnapshot?.let { bg ->
                     MirroredSnapshotBackdrop(
                         snapshot = bg,
-                        shrink = { shrink.value },
+                        shrink = { morph.backgroundScale.value },
                         backgroundColor = panColor,
-                        blurRadiusPx = { blurDp.value * density.density },
+                        blurRadiusPx = { morph.backgroundBlur.value * 12f * density.density },
                     )
                 }
                 Box(

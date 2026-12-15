@@ -45,7 +45,7 @@ fun resumeTween(
     from: Float,
     totalMillis: Int,
     easing: Easing,
-): TweenSpec<Float> = resumeOnCurve(from, totalMillis, easing).let { (d, e) -> tween(d, easing = e) }
+): TweenSpec<Float> = resumeOnCurve(from, totalMillis, easing).let { [d, e] -> tween(d, easing = e) }
 
 /** [resumeOnCurveBack] 的 tween 形式，用于收回 0 的通道。 */
 fun resumeTweenBack(
@@ -53,7 +53,7 @@ fun resumeTweenBack(
     totalMillis: Int,
     easing: Easing,
 ): TweenSpec<Float> =
-    resumeOnCurveBack(from, totalMillis, easing).let { (d, e) -> tween(d, easing = e) }
+    resumeOnCurveBack(from, totalMillis, easing).let { [d, e] -> tween(d, easing = e) }
 
 /** 二分求 `easing(u) = progress` 的 u。 */
 internal fun inverseEasingTime(easing: Easing, progress: Float): Float {

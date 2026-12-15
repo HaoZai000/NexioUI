@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -29,7 +31,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -54,19 +55,20 @@ import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.ChevronBackward
 import com.haooz.nexioui.iconbutton.IconButton
+import com.haooz.nexioui.motion.LocalMorphSourceExclusions
 import com.haooz.nexioui.motion.MirroredSnapshotBackdrop
-import com.haooz.nexioui.motion.MorphTransition
 import com.haooz.nexioui.motion.freezeSource
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.nexioui.motion.morphClip
 import com.haooz.nexioui.motion.morphSnapshotBackground
+import com.haooz.nexioui.motion.morphSourceExclusion
 import com.haooz.nexioui.motion.recordShaped
+import com.haooz.nexioui.motion.rememberMorphSourceExclusions
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.nexioui.navstack.MainLayerTransition
 import com.haooz.nexioui.navstack.NavStackDirection
 import com.haooz.nexioui.navstack.NexioNavStack
 import com.haooz.nexioui.navstack.rememberNavTransitionState
-import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
 import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.nexioui.text.NexioText
@@ -86,6 +88,12 @@ private const val phoneAspect = 1.94f
 private val phoneWidth = 296.dp
 private val phoneCorner = 34.dp
 private val tileCorner = 14.dp
+
+/** 圆钮作为形变源时的排除 id（卡片源用 tile.id）。 */
+private const val FAB_SOURCE_ID = "morph-fab"
+
+/** 一次整页快照捕获请求：源矩形、是否胶囊起手、要排除的源 id。 */
+private class MorphCaptureRequest(val rect: Rect, val capsule: Boolean, val sourceId: Any)
 
 /** 手机里那张错落卡：标题、高度、属于哪一列。 */
 private data class DemoTile(val id: Int, val title: String, val height: Dp, val column: Int)
@@ -287,7 +295,6 @@ private fun LayoutCoordinates.toRootRect(root: () -> LayoutCoordinates?): Rect {
 @Composable
 private fun StaggeredTiles(
     root: () -> LayoutCoordinates?,
-    hiddenTile: Int?,
     onTile: (LayoutCoordinates, Int) -> Unit,
 ) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -300,11 +307,7 @@ private fun StaggeredTiles(
                     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
                     Card(
                         onClick = { coords[0]?.let { c -> onTile(c, tile.id) } },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(tile.height)
-                            // 拍背景快照前先把源卡藏掉，快照里才没有它
-                            .graphicsLayer { alpha = if (hiddenTile == tile.id) 0f else 1f }
+                        modifier = morphSourceExclusion(tile.id)
                             .onGloballyPositioned { coordinates -> coords[0] = coordinates },
                         cornerRadius = tileCorner,
                         insideMargin = PaddingValues(10.dp),
@@ -328,8 +331,9 @@ private fun StaggeredTiles(
 /**
  * Morph 形变：点卡片或右下圆钮，从命中的矩形长成整页。
  *
- * 打开流程和 App 一致：先把源卡从画面里藏掉、拍整页快照当背景（1 → 0.9 缩放 + 模糊），
- * 再放行形变；卡片起手不锁胶囊，圆钮起手才锁。
+ * 打开流程：两帧捕获——第一帧录带源整页并裁出卡片快照；接着排除源（失效缓存图层），
+ * 第二帧图层重录时源在绘制期整笔跳过、录出背景快照（1 → 0.9 缩放 + 模糊）——再放行形变；
+ * 卡片起手不锁胶囊，圆钮起手才锁。
  */
 @Composable
 private fun MorphPhone(width: Dp, height: Dp) {
@@ -338,13 +342,18 @@ private fun MorphPhone(width: Dp, height: Dp) {
     var closing by remember { mutableStateOf(false) }
     // 圆钮起手才锁胶囊；从卡片起手要让圆角跟卡片自己的一致
     var holdCapsule by remember { mutableStateOf(false) }
-    var hiddenTile by remember { mutableStateOf<Int?>(null) }
-    // 只有圆钮自己起手才把它藏掉（快照已经冻结，留着会重影）；卡片起手让它被展开的面板盖住
-    var fabHidden by remember { mutableStateOf(false) }
     var source by remember { mutableStateOf(Rect.Zero) }
     var cardSnapshot by remember { mutableStateOf<TransitionLayerSnapshot?>(null) }
     var pageSnapshot by remember { mutableStateOf<TransitionLayerSnapshot?>(null) }
+    // 源排除集合 + 两阶段捕获：① 录带源整页裁卡片快照；② 排除源后录背景快照
+    val exclusions = rememberMorphSourceExclusions()
+    var captureRequest by remember { mutableStateOf<MorphCaptureRequest?>(null) }
+    // 0 = 空闲；1 = 待录带源整页；2 = 待录排除源后的背景
+    var captureStage by remember { mutableIntStateOf(0) }
+    val captureDone = remember { booleanArrayOf(false) }
     val pageLayer = rememberGraphicsLayer()
+    // 背景快照专用：排除源后的整页
+    val bgLayer = rememberGraphicsLayer()
     // 卡片快照专用：整页里只裁命中卡那一块，并按卡的 G2 圆角裁掉卡外底色
     val cardLayer = rememberGraphicsLayer()
     val scope = rememberCoroutineScope()
@@ -371,8 +380,6 @@ private fun MorphPhone(width: Dp, height: Dp) {
                 started = false
                 expanded = false
                 closing = false
-                fabHidden = false
-                hiddenTile = null
                 pageSnapshot = null
                 cardSnapshot = null
             },
@@ -388,67 +395,90 @@ private fun MorphPhone(width: Dp, height: Dp) {
             val fabBackdrop = rememberCanvasBackdrop { drawRect(panColor) }
             val fabCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
 
-            // 打开：先拍源卡快照 → 藏卡 → 拍整页背景快照 → 放行形变
+            // 打开：两帧捕获。① 下一帧录带源整页、裁出卡片快照；② 排除源并失效缓存图层，
+            // 再下一帧图层重录时源已被跳过，录出背景快照——两个快照都冻结后放行形变
             val openFrom: (LayoutCoordinates, Int?, Boolean) -> Unit = { coords, tileId, capsule ->
                 val rect = coords.toRootRect(root)
-                if (!rect.isEmpty && !started) {
-                    // 源卡快照必须趁卡还在时冻结：先按卡的 G2 圆角把命中块从整页里裁出来
-                    cardLayer.recordShaped(
-                        density,
-                        layoutDirection,
-                        IntSize(rect.width.toInt(), rect.height.toInt()),
-                        if (capsule) ContinuousCapsule() else ContinuousRoundedRectangle(tileCorner),
-                    ) {
-                        translate(-rect.left, -rect.top) { drawLayer(pageLayer) }
-                    }
-                    val cardSnap = TransitionLayerSnapshot(cardLayer)
+                // captureRequest 非空 = 上一次捕获还在路上，连点不重复投递
+                if (!rect.isEmpty && !started && captureRequest == null) {
+                    val request = MorphCaptureRequest(rect, capsule, tileId ?: FAB_SOURCE_ID)
+                    captureRequest = request
+                    captureStage = 1
                     scope.launch {
+                        // ① 带源整页（裁卡片快照）
+                        while (!captureDone[0]) withFrameNanos { }
+                        captureDone[0] = false
+                        val cardSnap = TransitionLayerSnapshot(cardLayer)
+                        cardSnap.freezeSource()
+                        // ② 排除源：失效缓存图层后，下一帧开头图层重录时源整笔跳过
+                        exclusions.excludeSources(setOf(request.sourceId))
+                        captureStage = 2
+                        while (!captureDone[0]) withFrameNanos { }
+                        captureDone[0] = false
+                        val bgSnap = TransitionLayerSnapshot(bgLayer)
+                        bgSnap.freezeSource()
+                        exclusions.restoreSources()
+                        captureStage = 0
+                        captureRequest = null
                         holdCapsule = capsule
                         source = rect
                         cardSnapshot = cardSnap
-                        cardSnap.freezeSource()
-                        // 形变和藏卡在同一帧落地：面板当帧就盖住源卡，不会先闪一下空白
+                        pageSnapshot = bgSnap
                         started = true
                         expanded = true
-                        fabHidden = capsule
-                        hiddenTile = tileId
-                        // 背景快照晚两帧拍，此时录制层里已经没有源卡
-                        withFrameNanos { }
-                        withFrameNanos { }
-                        val bgSnap = TransitionLayerSnapshot(pageLayer)
-                        bgSnap.freezeSource()
-                        pageSnapshot = bgSnap
                     }
                 }
             }
             val openFromCard: (LayoutCoordinates, Int) -> Unit = { coords, id -> openFrom(coords, id, false) }
             val openFromFab: (LayoutCoordinates) -> Unit = { coords -> openFrom(coords, null, true) }
 
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(scheme.surface)
-                    .drawWithContent {
-                        pageLayer.record { this@drawWithContent.drawContent() }
-                        drawContent()
-                    },
-            ) {
-                Column(
-                    Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+            CompositionLocalProvider(LocalMorphSourceExclusions provides exclusions) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(scheme.surface)
+                        .drawWithContent {
+                            val request = captureRequest
+                            when {
+                                request != null && captureStage == 1 && !captureDone[0] -> {
+                                    // ① 带源整页：整页录一遍，按源矩形与 G2 轮廓裁出卡片快照
+                                    pageLayer.record { this@drawWithContent.drawContent() }
+                                    cardLayer.recordShaped(
+                                        density,
+                                        layoutDirection,
+                                        IntSize(request.rect.width.toInt(), request.rect.height.toInt()),
+                                        if (request.capsule) ContinuousCapsule() else ContinuousRoundedRectangle(tileCorner),
+                                    ) {
+                                        translate(-request.rect.left, -request.rect.top) { drawLayer(pageLayer) }
+                                    }
+                                    captureDone[0] = true
+                                    drawContent()
+                                }
+                                request != null && captureStage == 2 && !captureDone[0] -> {
+                                    // ② 源已被排除（图层在帧首重录时跳过源），录背景快照；
+                                    // 本帧实时页不画（源缺一块），改画带源整页快照避免闪一帧
+                                    bgLayer.record { this@drawWithContent.drawContent() }
+                                    captureDone[0] = true
+                                    drawLayer(pageLayer)
+                                }
+                                // 快照上屏期间实时页整块不画（与 App 一致）
+                                pageSnapshot == null -> drawContent()
+                            }
+                        },
                 ) {
-                    NexioText("一级页面", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    StaggeredTiles(root = root, hiddenTile = hiddenTile, onTile = openFromCard)
-                }
-                if (!fabHidden) {
+                    Column(
+                        Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        NexioText("一级页面", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        StaggeredTiles(root = root, onTile = openFromCard)
+                    }
                     IconButton(
                         onClick = { fabCoords[0]?.let(openFromFab) },
                         backdrop = fabBackdrop,
                         icon = NexioIcons.Add,
                         contentDescription = "打开二级页",
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(16.dp)
+                        modifier = morphSourceExclusion(FAB_SOURCE_ID)
                             .onGloballyPositioned { coordinates -> fabCoords[0] = coordinates },
                         iconSize = 26.dp,
                         buttonHeight = 56.dp,

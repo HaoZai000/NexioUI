@@ -114,7 +114,7 @@ class ParallelMorphCoordinatorTest {
         runOnIdle { gates["a,b"]!!.complete(Unit) }
         waitForIdle()
         assertEquals(listOf("A", "B"), c.sessions.map { it.payload })
-        assertTrue(c.sessions[1].started, "新会话在最新快照就位两帧后放行")
+        assertTrue(c.sessions[1].started, "新会话在最新快照就位后放行")
 
         // A 退出播完：先录只排除 B 的快照，冻结后才移除 A
         runOnIdle { c.onExitFinished(c.sessions.first()) }
@@ -180,7 +180,7 @@ class ParallelMorphCoordinatorTest {
         val a = c.sessions.single()
         assertTrue(a.started, "A 已正常展开")
 
-        // A 退出中打开 B，B 正在等两帧放行时 A 就退出播完：工作协程取消重启后 B 仍须被放行
+        // A 退出中打开 B，B 正在等快照放行时 A 就退出播完：工作协程取消重启后 B 仍须被放行
         runOnIdle {
             c.onExitStart(a)
             c.open(setOf<Any>("b"), "B")

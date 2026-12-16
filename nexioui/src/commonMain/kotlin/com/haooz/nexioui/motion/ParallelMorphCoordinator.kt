@@ -30,7 +30,7 @@ class ParallelMorphSession<T> internal constructor(
     val sourceIds: Set<Any>,
     val payload: T,
 ) {
-    /** 已放行展开动画（背景快照就位后再等两帧；之前覆盖层以起点卡态上屏） */
+    /** 已放行展开动画（背景快照就位后再等一帧；之前覆盖层以起点卡态上屏） */
     var started by mutableStateOf(false)
         internal set
 
@@ -61,7 +61,7 @@ class ParallelMorphSession<T> internal constructor(
  * - 所有由覆盖层接管源卡的会话（含退出中的）都排除出背景快照；A 退出 + B 展开时背景排除 `{A, B}`。
  * - A 退出播完（[onExitFinished]）后先等只排除剩余会话的新快照（A 卡回到背景）冻结完成，
  *   再在同一协程帧里换快照并移除 A 的覆盖层，避免空洞。
- * - 新会话在 [open] 时立刻可上屏起点卡态（不闪空），等其排除快照就位两帧后才 [ParallelMorphSession.started]。
+ * - 新会话在 [open] 时立刻可上屏起点卡态（不闪空），等其排除快照就位一帧后才 [ParallelMorphSession.started]。
  * - 共享背景缩放取所有会话中更展开的一份（值最小），模糊取进度更高的一份（值最大）；
  *   退出中的覆盖层可读 [otherBackdropScale]/[otherBackdropBlur] 对齐背景里的源卡与模糊。
  *
@@ -110,7 +110,7 @@ class ParallelMorphCoordinator<T> internal constructor(
 
     /**
      * 登记一次新形变会话。会话立即出现在 [sessions] 中（覆盖层以起点卡态上屏，不会露出
-     * 被排除的源卡空洞）；共享背景排除集合更新并冻结两帧后再放行展开。
+     * 被排除的源卡空洞）；共享背景排除集合更新并冻结一帧后再放行展开。
      */
     fun open(sourceIds: Set<Any>, payload: T): ParallelMorphSession<T> {
         val session = ParallelMorphSession(
@@ -249,7 +249,7 @@ class ParallelMorphCoordinator<T> internal constructor(
      *
      * 连续打断（A 退出中立即点开 B、又点开 C）时会频繁请求：只有「正在录制/等待的排除集合
      * 或待放行会话已经过期」才取消重启；同集合录制中或同一会话等待期间的新请求只记版本号，
-     * 由当前工作协程下一轮复查，避免无谓取消带来的恢复/重排除、整页重录与额外两帧等待。
+     * 由当前工作协程下一轮复查，避免无谓取消带来的恢复/重排除、整页重录与额外等待帧。
      * 同一时刻只有一条工作协程，取消旧任务由宿主 `captureBackdrop` 自己保证恢复现场。
      */
     private fun requestBackgroundSnapshot() {
@@ -315,8 +315,6 @@ class ParallelMorphCoordinator<T> internal constructor(
                         waitingTarget = exclude
                         waitingSession = pending
                         try {
-                            // 覆盖层已以起点卡态上屏；新快照替换旧画面后再等两帧放行动画
-                            withFrameNanos { }
                             withFrameNanos { }
                         } finally {
                             if (waitingWorkerId == workerId) {

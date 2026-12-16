@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import com.haooz.nexioui.theme.NexioTheme
 import kotlinx.coroutines.flow.collect
@@ -142,7 +143,10 @@ actual fun NativeTextField(
         .focusRequester(focusRequester)
         .onFocusChanged { onFocusChanged?.invoke(it.isFocused) }
 
-    if (password) {
+    // 密码字段按输入类型判定，避免「聚焦明文 / 失焦掩码」时在 BasicSecureTextField 与
+    // BasicTextField 之间切换重建，导致失焦后文本不显示。明文/掩码改用混淆模式切换。
+    val isSecretField = password || keyboardOptions.keyboardType == KeyboardType.Password
+    if (isSecretField) {
         BasicSecureTextField(
             state = state,
             modifier = fieldModifier,
@@ -155,8 +159,7 @@ actual fun NativeTextField(
             decorator = resolvedDecorator,
             // BasicSecureTextField 没有 lineLimits：密码框按单行处理（与 Android 的
             // PasswordTransformation 一致，桌面/移动端的密码框都不换行）。
-            // 跟系统走：刚敲的字符先亮一下再变圆点，与 iOS/macOS 原生输入框一致。
-            textObfuscationMode = TextObfuscationMode.System,
+            textObfuscationMode = if (password) TextObfuscationMode.Hidden else TextObfuscationMode.Visible,
         )
     } else {
         BasicTextField(

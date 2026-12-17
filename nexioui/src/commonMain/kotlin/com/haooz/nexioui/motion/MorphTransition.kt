@@ -119,8 +119,18 @@ const val MORPH_BACKGROUND_SHRINK = 0.9f
 const val MORPH_BACKGROUND_SCALE_OPEN_MILLIS = 760
 const val MORPH_BACKGROUND_SCALE_EXIT_MILLIS = 520
 
-/** 背景压暗峰值：黑幕 alpha = 展开进度 × 该值。 */
+/** 背景压暗峰值（深色模式）：黑幕 alpha = 展开进度 × 该值。 */
 const val MORPH_BACKGROUND_DIM = 0.5f
+
+/** 浅色模式的背景压暗峰值，比深色弱。 */
+const val MORPH_BACKGROUND_DIM_LIGHT = 0.45f
+
+/** 浅色模式下非全屏形变（卡片/浮层类）的背景压暗峰值。 */
+const val MORPH_BACKGROUND_DIM_LIGHT_CARD = 0.32f
+
+/** 按深浅模式换算压暗 alpha：深色保持原值，浅色按比例减弱到 [lightMax]。 */
+fun Float.morphDimAlpha(isDark: Boolean, lightMax: Float = MORPH_BACKGROUND_DIM_LIGHT): Float =
+    if (isDark) this else this * (lightMax / MORPH_BACKGROUND_DIM)
 
 /** 预测性返回拖动时背景回弹的比例：只跟手一半。 */
 private const val PREDICTIVE_BACKGROUND_FOLLOW = 0.5f

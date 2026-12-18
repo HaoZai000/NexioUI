@@ -277,6 +277,7 @@ internal data class MorphFrame(
     val midOpen: Boolean,
     val midOpenProgress: Float,
     val gestureActive: Boolean,
+    val releaseGesture: Float = 1f,
     val closeFromGesture: Boolean,
     val closing: Boolean,
     val openHold: Float,
@@ -386,7 +387,8 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
     val followAtFullGesture =
         followYRaw * FOLLOW_Y_DAMPING / (1f + abs(followYRaw) / (followRange * FOLLOW_Y_SOFTEN))
     val followY = followYRaw * damping / (1f + abs(followYRaw) / (followRange * FOLLOW_Y_SOFTEN))
-    val followYClose = followAtFullGesture * p.coerceIn(0f, 1f)
+    val followYClose = followAtFullGesture *
+        releaseGesture.coerceIn(0f, 1f) * p.coerceIn(0f, 1f)
 
     val translationY = when {
         midOpen && closing && !holdTopY.isNaN() ->
@@ -661,6 +663,9 @@ fun rememberMorphTransition(
     val gestureTopHolder = remember { floatArrayOf(Float.NaN) }
     val gestureTransYHolder = remember { floatArrayOf(Float.NaN) }
     var holdAnchor by remember { mutableStateOf(false) }
+    var releaseGesture by remember { mutableFloatStateOf(1f) }
+    /** 跟手拖动叠在背景缩放上的抬升量（0.5 × 手势进度），单独存放以便折进背景进度时不动页面手势。 */
+    var backgroundFollow by remember { mutableFloatStateOf(0f) }
 
     val startCornerRadiusPx = startCornerRadiusDp * density.density
     val navigationBackState = rememberNavigationBack()
@@ -705,13 +710,12 @@ fun rememberMorphTransition(
     val handoffDelta = remember { floatArrayOf(0f, 0f, 0f, 0f) }
     var handoffWeight by remember { mutableFloatStateOf(0f) }
 
-    /** 把手势抬起来的背景偏移折进缩放进度，换曲线前先等价合并成一条 */
     suspend fun foldBackgroundFollow() {
-        val g = gestureProgress.value
-        if (g <= 0f) return
-        gestureProgress.snapTo(0f)
+        val lift = backgroundFollow
+        if (lift <= 0f) return
+        backgroundFollow = 0f
         backgroundScaleProgress.snapTo(
-            (backgroundScaleProgress.value - PREDICTIVE_BACKGROUND_FOLLOW * g).coerceIn(0f, 1f)
+            (backgroundScaleProgress.value - lift).coerceIn(0f, 1f)
         )
     }
 
@@ -799,6 +803,7 @@ fun rememberMorphTransition(
         val wasReopening = reopening
         if (animatingState.value && !wasReopening) return
         val fromGesture = gestureActive
+        releaseGesture = if (fromGesture) gestureProgress.value.coerceIn(0f, 1f) else 1f
         settleJob?.cancel()
         animatingState.value = true
         gestureActive = false
@@ -827,6 +832,8 @@ fun rememberMorphTransition(
         )
         closeJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             foldBackgroundFollow()
+            // 普通收起不带手势残量；手势提交保留 gestureProgress，让 140ms 松手补间把圆角/跟手偏移平滑收回。
+            if (!fromGesture && gestureProgress.value > 0f) gestureProgress.snapTo(0f)
             coroutineScope {
                 launch { gestureProgress.animateTo(0f, tween(releaseMillis)) }
                 launch {
@@ -944,6 +951,7 @@ fun rememberMorphTransition(
         val baseScale = morphScale(cardRatio, gestureScaleBase, gestureMidOpenProgress)
         val drag = if (gestureMidOpen) dragCurve.transform(progress) else progress
         gestureProgress.snapTo(drag)
+        backgroundFollow = PREDICTIVE_BACKGROUND_FOLLOW * drag
 
         val targetSp = morphDragTarget(cardRatio, gestureScaleBase, baseScale)
         scaleProgress.snapTo(gestureScaleBase + (targetSp - gestureScaleBase) * drag)
@@ -969,6 +977,9 @@ fun rememberMorphTransition(
             closing = false
             closeFromGesture = false
             coroutineScope {
+                if (gestureProgress.value > 0f) {
+                    launch { gestureProgress.animateTo(0f, tween(releaseMillis)) }
+                }
                 launch {
                     animProgress.animateTo(1f, resumeTween(animProgress.value, openMillis, OpenEase))
                 }
@@ -1056,8 +1067,7 @@ fun rememberMorphTransition(
         derivedStateOf {
             val base = 1f + (MORPH_BACKGROUND_SHRINK - 1f) * backgroundScaleProgress.value
             // 拖动时只往回放一半，松手后自动收回，所以这里叠一个跟手量的偏移
-            val lift = (1f - MORPH_BACKGROUND_SHRINK) * PREDICTIVE_BACKGROUND_FOLLOW *
-                gestureProgress.value
+            val lift = (1f - MORPH_BACKGROUND_SHRINK) * backgroundFollow
             (base + lift).coerceAtMost(1f)
         }
     }
@@ -1094,6 +1104,7 @@ fun rememberMorphTransition(
                 midOpen = gestureMidOpen,
                 midOpenProgress = gestureMidOpenProgress,
                 gestureActive = gestureActive,
+                releaseGesture = releaseGesture,
                 closeFromGesture = closeFromGesture,
                 closing = closing,
                 openHold = if (holdState.value) openHoldState.value else 0f,

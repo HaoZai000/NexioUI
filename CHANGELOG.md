@@ -14,6 +14,7 @@
 
 ### 修复
 
+- **`MorphTransition` 全屏预测性返回松手提交时位置/圆角跳变**：背景跟手抬升折进缩放进度时连 `gestureProgress` 也一起清零，页面圆角与跟手纵向偏移在提交首帧直接跳到松手前的终点值；现在只折背景分量，页面手势进度继续按 140ms 松手补间回零。收起期间纵向偏移改为按「松手那一刻的手势进度 × 退出进度」收敛，跟手不满 1 就提交也不再先跳一截（新增 `MorphReleaseContinuityTest` 锁住松手首帧的外框位置与圆角轮廓连续）。
 - **列表内的形变源排除不生效**：`LazyColumn` 的 `clipScrollableContainer`、懒加载项自带的放置图层与 `Card` 的 `continuousSurface` 都是缓存绘制指令的 `graphicsLayer`，未失效时直接重放旧画面、不会走到子节点的 `draw`。只把源排除做成普通字段时，录制整页快照仍会把源画进去（作息编辑页列表行即如此）。现在 `morphSourceExclusion` 改为 `Modifier.Node` 并向集合登记，集合切换时失效这些节点所在的图层，让缓存在下一帧重录；新增 `MorphSourceExclusionTest` 锁住「列表行的源被排除、录制结束能画回来」。
 - **并行形变连续打断修复与起步响应**：`ParallelMorphCoordinator` 等待放行期间保留 `pendingStart`，旧会话这时退出播完触发取消重启后，新会话仍会被放行（此前等待开始就清掉 `pendingStart`，重启会丢掉待放行会话，导致后续并行链路停住）。新增 `hasSessions` 布尔状态（只在 0↔1 变化），配合宿主把会话列表抽出 `CourseEditSessionHost`；`rememberMorphTransition` 新增 `autoStartSignal` 一次性放行信号，在协程里收集并直接放行，`CourseEditScreen` 的会话放行不再触发整页重组也不再额外等一帧。`ParallelMorphCoordinatorTest` 增加等待期重启不丢失放行与 ABCDA 多轮打断循环用例。
 - **连续打断场景的形变性能与响应延迟**：`MorphSourceExclusions` 切换排除集合时只失效排除状态真正变化的源节点（`{A}` → `{A,B}` 只失效 B，`{A,B}` → `{B}` 只恢复 A），不再每次无差别失效屏幕上全部源节点；登记集合改为哈希集合。`ParallelMorphCoordinator` 改为单工作协程串行复查，只在正在录制/等待的排除集合或待放行会话过期时取消重启，同集合录制中的重复请求只记版本号继续复用，并用 `CoroutineStart.UNDISPATCHED` 立即起跑、尽快请求下一帧录制。`morphReopenOnCardTap` 不再在组合期读取 `animating` 状态（非形变段不消费事件），避免退出/续开边界让宿主编辑页整页重组。`ParallelMorphCoordinatorTest` 增加过期录制取消与同集合请求不重启用例，`MorphSourceExclusionTest` 增加增量失效用例。

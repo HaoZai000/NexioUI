@@ -30,11 +30,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.haooz.nexioui.internal.GlassDragStretchRatio
-import com.haooz.nexioui.internal.GlassDragTranslationDamping
 import com.haooz.nexioui.internal.computeDragTransform
 import com.haooz.nexioui.internal.drawBlurredPathShadow
 import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.interaction.ProvideGlassPressLight
 import com.haooz.nexioui.material.NexioGlassStyle
 import com.haooz.nexioui.motion.morphSourceExclusion
 import com.haooz.nexioui.material.NexioMaterial
@@ -51,6 +50,7 @@ import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.glass.ThemeFill
 import com.haooz.softglass.glass.applySoftGlass
 import com.haooz.softglass.shape.ContinuousCapsule
+import com.haooz.softglass.melt.glassTransform
 
 private const val LIVE_ICON_BUTTON_GLASS_KEY = "NexioSoftGlassLiveIconButton"
 
@@ -172,12 +172,14 @@ fun IconButton(
     val hapticFeedback = LocalHapticFeedback.current
     val colorScheme = NexioTheme.colorScheme
     val isLightTheme = !NexioTheme.isDark
+    val glassEffectsOn = NexioMaterial.glassEffectsEnabled()
     val interactiveHighlight = remember(animationScope, highlightRadiusScale) {
         InteractiveHighlight(
             animationScope = animationScope,
             isDark = { !isLightTheme },
             radiusScale = { highlightRadiusScale },
             pressFrozen = pressFrozen,
+            useGlassLight = { glassEffectsOn },
         )
     }
     val resolvedContainerColor = when {
@@ -194,7 +196,6 @@ fun IconButton(
 
     // drawBackdrop 按引用比较 shape / effects / onDrawSurface，lambda 必须 remember。
     val glassBlur = NexioMaterial.glassBlurDp()
-    val glassEffectsOn = NexioMaterial.glassEffectsEnabled()
     val buttonShapeBlock: () -> Shape = remember { { ContinuousCapsule() } }
     val buttonGlassStyle = NexioMaterial.chromeGlassStyle(
         base = NexioGlassStyle,
@@ -224,118 +225,121 @@ fun IconButton(
         { drawRect(resolvedContainerColor) }
     }
 
-    Box(
-        modifier = modifier
-            .wrapContentSize()
-            .size(buttonHeight)
-            .graphicsLayer {
-                clip = false
-                val drag = computeDragTransform(
-                    width = size.width,
-                    height = size.height,
-                    fraction = 0f,
-                    pressProgress = interactiveHighlight.pressProgress,
-                    offset = interactiveHighlight.offset,
-                    density = this,
-                    stretchRatio = GlassDragStretchRatio,
-                    translationDamping = GlassDragTranslationDamping,
-                    pressScaleDp = 2f,
-                )
-                scaleX = drag.scaleX
-                scaleY = drag.scaleY
-                translationX = drag.translationX
-                translationY = drag.translationY
-            }
-            .drawBehind {
-                if (shadowAlpha > 0.01f) {
-                    val blurRadius = 10f * density * shadowAlpha
-                    val shadowSpread = 2f * density * shadowAlpha
-                    val outerRadius = size.minDimension / 2f + shadowSpread
-                    val innerRadius = size.minDimension / 2f
-                    // 环形阴影：外圈顺时针 + 内圈逆时针，用环绕方向做差集。
-                    val path = Path().apply {
-                        addOval(
-                            Rect(
-                                center.x - outerRadius,
-                                center.y - outerRadius,
-                                center.x + outerRadius,
-                                center.y + outerRadius,
-                            ),
-                            Path.Direction.Clockwise,
-                        )
-                        addOval(
-                            Rect(
-                                center.x - innerRadius,
-                                center.y - innerRadius,
-                                center.x + innerRadius,
-                                center.y + innerRadius,
-                            ),
-                            Path.Direction.CounterClockwise,
+    ProvideGlassPressLight(interactiveHighlight) {
+        Box(
+            modifier = modifier
+                .wrapContentSize()
+                .size(buttonHeight)
+
+                // 按压 / 拖拽拉伸的图层变换：用 glassTransform 通知融球几何时钟
+
+                .glassTransform {
+                    clip = false
+                    val drag = computeDragTransform(
+                        width = size.width,
+                        height = size.height,
+                        fraction = 0f,
+                        pressProgress = interactiveHighlight.pressProgress,
+                        offset = interactiveHighlight.offset,
+                    )
+                    scaleX = drag.scaleX
+                    scaleY = drag.scaleY
+                    translationX = drag.translationX
+                    translationY = drag.translationY
+                }
+                .drawBehind {
+                    if (shadowAlpha > 0.01f) {
+                        val blurRadius = 10f * density * shadowAlpha
+                        val shadowSpread = 2f * density * shadowAlpha
+                        val outerRadius = size.minDimension / 2f + shadowSpread
+                        val innerRadius = size.minDimension / 2f
+                        val path = Path().apply {
+                            addOval(
+                                Rect(
+                                    center.x - outerRadius,
+                                    center.y - outerRadius,
+                                    center.x + outerRadius,
+                                    center.y + outerRadius,
+                                ),
+                                Path.Direction.Clockwise,
+
+                            )
+                            addOval(
+                                Rect(
+                                    center.x - innerRadius,
+                                    center.y - innerRadius,
+                                    center.x + innerRadius,
+                                    center.y + innerRadius,
+                                ),
+                                Path.Direction.CounterClockwise,
+                            )
+                        }
+                        drawBlurredPathShadow(
+                            path = path,
+                            color = shadowColor.copy(alpha = (shadowColor.alpha * 3.2f).coerceAtMost(1f)),
+                            blurRadius = blurRadius.coerceAtLeast(0.1f),
                         )
                     }
-                    drawBlurredPathShadow(
-                        path = path,
-                        color = shadowColor.copy(alpha = (shadowColor.alpha * 3.2f).coerceAtMost(1f)),
-                        blurRadius = blurRadius.coerceAtLeast(0.1f),
-                    )
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(buttonHeight)
-                .then(exclusionModifier)
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shadow = null,
-                    shape = buttonShapeBlock,
-                    effects = buttonEffects,
-                    layerBlock = { alpha = backdropAlpha * contentAlpha },
-                    // 无材质档不跑 shader，必须保留容器色，否则按钮会变成透空圆孔。
-                    onDrawSurface = if (glassEffectsOn) null else buttonOnDrawSurface,
-                )
-                .zIndex(0f),
-        )
-        // 高光与材质层平级：材质层整体 alpha 会随页面滚动，高光不应跟着消失。
-        Box(
-            modifier = Modifier
-                .size(buttonHeight)
-                .clip(ContinuousCapsule())
-                .then(exclusionModifier)
-                .graphicsLayer { alpha = contentAlpha }
-                .then(interactiveHighlight.modifier)
-                .then(if (enabled) interactiveHighlight.gestureModifier else Modifier)
-                .clickable(
-                    enabled = enabled,
-                    interactionSource = interactionSource,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = {
-                        if (performHapticFeedback) {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                        }
-                        onClick()
-                    },
-                )
-                // 描述挂在点击节点上，读屏只报一次；内容槽里的图标不要再写描述。
-                .then(
-                    if (contentDescription != null) {
-                        Modifier.semantics { this.contentDescription = contentDescription }
-                    } else {
-                        Modifier
-                    },
-                )
-                .zIndex(1f),
-        )
-        Box(
-            modifier = Modifier
-                .then(exclusionModifier)
-                .graphicsLayer { alpha = contentAlpha }
-                .zIndex(2f),
+                },
             contentAlignment = Alignment.Center,
         ) {
-            content()
+            Box(
+                modifier = Modifier
+                    .size(buttonHeight)
+                    .then(exclusionModifier)
+                    .drawBackdrop(
+                        backdrop = backdrop,
+                        shadow = null,
+                        shape = buttonShapeBlock,
+                        effects = buttonEffects,
+                        layerBlock = { alpha = backdropAlpha * contentAlpha },
+                        // 无材质档不跑 shader，必须保留容器色，否则按钮会变成透空圆孔。
+                        onDrawSurface = if (glassEffectsOn) null else buttonOnDrawSurface,
+                        // 控件参与融球
+                        melt = true,
+                    )
+                    .zIndex(0f),
+            )
+            // 高光与材质层平级：材质层整体 alpha 会随页面滚动，高光不应跟着消失。
+            Box(
+                modifier = Modifier
+                    .size(buttonHeight)
+                    .clip(ContinuousCapsule())
+                    .then(exclusionModifier)
+                    .graphicsLayer { alpha = contentAlpha }
+                    .then(interactiveHighlight.modifier)
+                    .then(if (enabled) interactiveHighlight.gestureModifier else Modifier)
+                    .clickable(
+                        enabled = enabled,
+                        interactionSource = interactionSource,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = {
+                            if (performHapticFeedback) {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                            }
+                            onClick()
+                        },
+                    )
+                    // 描述挂在点击节点上，读屏只报一次；内容槽里的图标不要再写描述。
+                    .then(
+                        if (contentDescription != null) {
+                            Modifier.semantics { this.contentDescription = contentDescription }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .zIndex(1f),
+            )
+            Box(
+                modifier = Modifier
+                    .then(exclusionModifier)
+                    .graphicsLayer { alpha = contentAlpha }
+                    .zIndex(2f),
+                contentAlignment = Alignment.Center,
+            ) {
+                content()
+            }
         }
     }
 }

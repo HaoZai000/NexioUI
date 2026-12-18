@@ -37,42 +37,33 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastFirstOrNull
 import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.softglass.melt.glassTransform
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
-import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.math.tanh
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-
-private const val DragStretchRatio = 0.045f
-private const val DefaultTranslationDamping = 0.08f
-private const val DefaultPressScaleDp = 4f
-private const val VerticalDragRefScale = 0.6f
-private const val AspectPenaltyFloor = 0.97f
+import kotlin.math.abs
+import com.haooz.nexioui.internal.DragTransform as InternalDragTransform
+import com.haooz.nexioui.internal.computeDragTransform as computeInternalDragTransform
 
 /** 玻璃控件沿拖动方向的拉伸倍率。 */
-const val GlassDragStretchRatio = 0.012f
+const val GlassDragStretchRatio = 0.008f
 
 /** 玻璃控件拖动位移阻尼。 */
-const val GlassDragTranslationDamping = 0.032f
+const val GlassDragTranslationDamping = 0.028f
 
-/** 玻璃控件按压放大半径。 */
-const val GlassDragPressScaleDp = 2f
+/** 玻璃控件满按压时的放大幅度（相对自身尺寸）。 */
+const val GlassDragPressScale = 0.04f
 
 private const val DragSelectReadyFraction = 0.98f
 private val ScrollTapSlop = 12.dp
@@ -117,6 +108,7 @@ data class DragTransform(
 /**
  * 按压缩放 + 沿拖动方向拉伸 + tanh 阻尼位移。
  *
+ * 与 `internal.computeDragTransform` 共用同一份计算；公开入口供应用层玻璃控件复用。
  * 长条控件需传 `shapeAspectRatio = 1f`，否则纵向拉伸会被比例惩罚吃掉。
  */
 fun computeDragTransform(
@@ -125,24 +117,27 @@ fun computeDragTransform(
     fraction: Float,
     pressProgress: Float,
     offset: Offset,
-    density: Density,
     shapeAspectRatio: Float? = null,
-    stretchRatio: Float = DragStretchRatio,
-    translationDamping: Float = DefaultTranslationDamping,
-    pressScaleDp: Float = DefaultPressScaleDp,
+    stretchRatio: Float = GlassDragStretchRatio,
+    translationDamping: Float = GlassDragTranslationDamping,
+    pressScale: Float = GlassDragPressScale,
 ): DragTransform {
-    val selfH = height.coerceAtLeast(1f)
-    val minDim = minOf(width, selfH).coerceAtLeast(1f)
-    val pressScale = 1f + with(density) { pressScaleDp.dp.toPx() } / selfH * pressProgress.coerceAtLeast(0f)
-    val refY = minDim * (1f - (1f - VerticalDragRefScale) * fraction.coerceIn(0f, 1f))
-    val penaltyX = ((shapeAspectRatio ?: (width / selfH))).coerceAtMost(AspectPenaltyFloor)
-    val penaltyY = (shapeAspectRatio?.let { 1f / it } ?: (selfH / width)).coerceAtMost(AspectPenaltyFloor)
-    val angle = atan2(offset.y, offset.x)
+    val transform: InternalDragTransform = computeInternalDragTransform(
+        width = width,
+        height = height,
+        fraction = fraction,
+        pressProgress = pressProgress,
+        offset = offset,
+        shapeAspectRatio = shapeAspectRatio,
+        stretchRatio = stretchRatio,
+        translationDamping = translationDamping,
+        pressScale = pressScale,
+    )
     return DragTransform(
-        scaleX = pressScale + stretchRatio * abs(cos(angle) * offset.x / minDim) * penaltyX,
-        scaleY = pressScale + stretchRatio * abs(sin(angle) * offset.y / refY) * penaltyY,
-        translationX = minDim * tanh(translationDamping * offset.x / minDim),
-        translationY = minDim * tanh(translationDamping * offset.y / minDim),
+        scaleX = transform.scaleX,
+        scaleY = transform.scaleY,
+        translationX = transform.translationX,
+        translationY = transform.translationY,
     )
 }
 
@@ -712,19 +707,16 @@ fun Modifier.dropdownPanelDragTransform(
     pressProgress: () -> Float,
     dragOffset: () -> Offset,
     /** 按压缩放量；高度会随动画变化的面板传 0，避免缩小过程中整体被放大。 */
-    pressScaleDp: Float = GlassDragPressScaleDp,
+    pressScale: Float = GlassDragPressScale,
 ): Modifier = composed {
-    graphicsLayer {
+    glassTransform {
         val transform = computeDragTransform(
             width = size.width,
             height = size.height,
             fraction = fraction(),
             pressProgress = pressProgress(),
             offset = dragOffset(),
-            density = this,
-            stretchRatio = GlassDragStretchRatio,
-            translationDamping = GlassDragTranslationDamping,
-            pressScaleDp = pressScaleDp,
+            pressScale = pressScale,
         )
         scaleX = transform.scaleX
         scaleY = transform.scaleY

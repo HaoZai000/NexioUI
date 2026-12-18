@@ -1,6 +1,5 @@
 package com.haooz.nexioui.overlaydialog
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -9,6 +8,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
+import com.haooz.softglass.melt.GlassMeltGroup
 
 /**
  * 弹层承载。
@@ -31,7 +31,7 @@ internal fun DialogLayout(
 
     if (states == null) {
         if (!visible) return
-        Box(
+        GlassMeltGroup(
             modifier = if (renderInRootScaffold) {
                 Modifier.fillMaxSize().zIndex(1f)
             } else {

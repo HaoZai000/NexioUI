@@ -18,19 +18,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -72,11 +69,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.haooz.nexioui.icon.NexioIcons
-import com.haooz.nexioui.icon.extended.Sidebar
-import com.haooz.nexioui.interaction.InteractiveHighlight
-import com.haooz.nexioui.material.NexioGlassStyle
-import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.capsuleslider.CapsuleFlingTracker
 import com.haooz.nexioui.capsuleslider.CapsuleSelector
 import com.haooz.nexioui.capsuleslider.CapsuleSlider
@@ -84,8 +76,14 @@ import com.haooz.nexioui.capsuleslider.capsuleSliderPill
 import com.haooz.nexioui.dropdown.DropdownMaskMode
 import com.haooz.nexioui.dropdown.DropdownPanelDragSelectState
 import com.haooz.nexioui.dropdown.dropdownPanelDragSelect
-import com.haooz.nexioui.dropdown.dropdownPanelSlidingMask
 import com.haooz.nexioui.dropdown.dropdownPanelEntry
+import com.haooz.nexioui.dropdown.dropdownPanelSlidingMask
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.Sidebar
+import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.interaction.ProvideGlassPressLight
+import com.haooz.nexioui.material.NexioGlassStyle
+import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
@@ -98,14 +96,15 @@ import com.haooz.softglass.glass.BrightLargeTone
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.glass.applySoftGlass
 import com.haooz.softglass.shape.ContinuousCapsule
-import kotlin.math.abs
-import kotlin.math.floor
-import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
 /** 面板柔光 shader 的缓存键：宽度逐帧变化，uniform 在 draw 期按当前尺寸重灌。 */
 private const val LIVE_TABLET_NAV_GLASS_KEY = "NexioSoftGlassLiveTabletNav"
@@ -118,7 +117,7 @@ private val TabletNavExpandSpec = spring<Float>(
 /**
  * 分组项图标上移专用弹簧——比遮罩软一档，只作用于图标
  */
-private val TabletNavIconLiftSpring = spring<Float>(
+private val TabletNavIconLiftSpring = spring(
     dampingRatio = 0.85f,
     stiffness = 240f,
     visibilityThreshold = 0.01f,
@@ -177,12 +176,6 @@ fun TabletNavigation(
         if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
     val sectionTitleColor = NexioTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f)
 
-    val interactiveHighlight = remember(animationScope, state, isDark) {
-        InteractiveHighlight(
-            animationScope = animationScope,
-            isDark = { isDark },
-        )
-    }
 
     // 顶栏只收 inTopBar 的项；slot 映射保持 items 顺序，事件回传原始下标。
     val topBarIndices = remember(items) {
@@ -214,6 +207,13 @@ fun TabletNavigation(
     )
     val sideGlassBlurDp = NexioMaterial.glassPanelBlurDp()
     val sideGlassOn = NexioMaterial.glassEffectsEnabled()
+    val interactiveHighlight = remember(animationScope, state, isDark) {
+        InteractiveHighlight(
+            animationScope = animationScope,
+            isDark = { isDark },
+            useGlassLight = { sideGlassOn && backdrop != null },
+        )
+    }
     val sideGlassEffects: GlassEffectScope.() -> Unit =
         remember(sideGlassBlurDp, sideGlassOn, sideGlassStyle, sideCornerPx) {
             {
@@ -270,7 +270,7 @@ fun TabletNavigation(
         {
             landingJob?.cancel()
             landingJob = animationScope.launch {
-                delay(TabletNavDefaults.LandingDelayMillis)
+                delay(TabletNavDefaults.LandingDelayMillis.milliseconds)
                 state.landBounce.floatValue = 0f
                 animate(
                     initialValue = 0f,
@@ -366,6 +366,7 @@ fun TabletNavigation(
             }
         }
 
+        ProvideGlassPressLight(interactiveHighlight) {
         Box(
             modifier = Modifier
                 .tabletNavMorphPanel(
@@ -597,17 +598,17 @@ fun TabletNavigation(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                val bottomSlot = backToNow
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (bottomSlot != null) {
-                        bottomSlot()
+                    if (backToNow != null) {
+                        backToNow()
                     }
                 }
                 Spacer(modifier = Modifier.height(20.dp))
             }
+        }
         }
 
         // 收成顶栏 / 回侧栏：钉在当前面板右缘，进顶栏形态后滑到胶囊最左边一颗
@@ -620,10 +621,9 @@ fun TabletNavigation(
                     val fromX = panelStartInsetPx + sideWidthProvider() - maskPadPx - buttonFromPx
                     val fromY = sideTopPx + maskPadPx + (sideItemHeightPx - buttonFromPx) / 2f
                     val toX = (hostWidthPx - capsuleWidthPx) / 2f + topBarPadPx
-                    val toY = topPaddingPx
                     IntOffset(
                         (fromX + (toX - fromX) * slide).roundToInt(),
-                        (fromY + (toY - fromY) * settle).roundToInt(),
+                        (fromY + (topPaddingPx - fromY) * settle).roundToInt(),
                     )
                 }
                 .tabletNavMorphBoxSize(
@@ -1047,7 +1047,6 @@ private fun TabletNavItemContent(
         // 侧栏：图标在左、文字在右；图标占的宽度随进度收到 0
         val iconSlot = iconSize * (1f - p)
         val gapSlot = gapFromPx * (1f - p)
-        val sideIconX = startPadPx
         val sideIconY = (h - iconSize) / 2f
         val textXFree = startPadPx + iconSlot + gapSlot
         val sideTextY = (h - textH) / 2f
@@ -1057,7 +1056,7 @@ private fun TabletNavItemContent(
         val textX = textXFree + (topTextX - textXFree) * p
 
         layout(w.roundToInt(), h.roundToInt()) {
-            iconPlaceable.place(sideIconX.roundToInt(), sideIconY.roundToInt())
+            iconPlaceable.place(startPadPx.roundToInt(), sideIconY.roundToInt())
             textPlaceable?.place(
                 textX.roundToInt(),
                 (sideTextY + (topTextY - sideTextY) * p).roundToInt(),

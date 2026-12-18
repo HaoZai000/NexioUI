@@ -58,6 +58,7 @@ import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.basic.ArrowRight
 import com.haooz.nexioui.icon.basic.Check
 import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.interaction.ProvideGlassPressLight
 import com.haooz.nexioui.internal.drawBlurredPathShadow
 import com.haooz.nexioui.material.NexioGlassStyle
 import com.haooz.nexioui.material.NexioMaterial
@@ -219,6 +220,7 @@ internal fun DropdownSubmenuPanel(
                 if (dragState != null && coordinates != null) dragState.pointerIn(coordinates) else Offset.Zero
             },
             isDark = { GlassEnvironment.isDark },
+            useGlassLight = { useSoftGlass && backdrop != null },
         )
     }
     // 二级展开即接管按压/命中；收起一开始就交还一级，指针不用动。
@@ -281,9 +283,9 @@ internal fun DropdownSubmenuPanel(
                 fraction = progress,
                 pressProgress = { (dragState?.press ?: 0f) * activeGate.value },
                 dragOffset = { (dragState?.submenuOffset ?: Offset.Zero) * activeGate.value },
-                // 二级高度随收起变小，按压用的「增高 2dp」会变成越来越大的整体缩放；
+                // 二级高度随收起变小，按压放大跟着整体缩放会越缩越小；
                 // 这里只保留跟手拉伸，交接时尺寸不变。
-                pressScaleDp = 0f,
+                pressScale = 0f,
             )
             // 阴影画在 clip 之外，强度跟材质同一条时间线。
             .drawBehind {
@@ -326,6 +328,7 @@ internal fun DropdownSubmenuPanel(
                 dragState?.submenuBoundsInRoot = coordinates.boundsInRoot()
             },
         content = {
+            ProvideGlassPressLight(highlight) {
             // [0] 材质层：首尾帧淡入淡出，避免玻璃硬闪。
             Box(
                 modifier = Modifier
@@ -384,6 +387,7 @@ internal fun DropdownSubmenuPanel(
                         content?.invoke()
                     }
                 }
+            }
             }
         },
     ) { measurables, _ ->

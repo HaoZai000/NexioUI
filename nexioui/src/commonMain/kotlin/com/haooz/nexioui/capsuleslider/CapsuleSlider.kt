@@ -25,9 +25,6 @@ object CapsuleSlider {
     /** 按压时四周各缩多少（收缩量 = 2 × 本值）。 */
     val PressShrink = 2.dp
 
-    /** 按压缩放比。 */
-    const val PressScale: Float = 78f / 56f
-
     /** 拖尾增益：`min(TrailGain × 单帧位移, 60px)`。 */
     const val TrailGain: Float = 4f
 
@@ -39,9 +36,6 @@ object CapsuleSlider {
 
     /** 快甩阈值（dp/秒）。 */
     val FlingVelocityDpPerSecond = 420.dp
-
-    /** 阻尼动画看成到位的阈值。 */
-    const val DampedVisibilityThreshold: Float = 0.001f
 
     /** 滑块底色：浅色压 6% 黑、深色提 10% 白。 */
     fun color(isLightTheme: Boolean): Color =

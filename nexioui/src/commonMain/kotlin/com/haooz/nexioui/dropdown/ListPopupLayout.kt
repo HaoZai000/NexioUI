@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.interaction.ProvideGlassPressLight
 import com.haooz.nexioui.internal.drawBlurredPathShadow
 import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.navigationback.LocalNexioPredictiveBackEnabled
@@ -594,6 +595,7 @@ private fun DropdownPopupPanel(
         InteractiveHighlight(
             animationScope = dragScope,
             isDark = { isDark },
+            useGlassLight = { style.liquidGlassBackdrop != null },
             pressProgressOverride = {
                 if (dragSelectState != null && dragSelectState.pressLayer == 0) dragSelectState.press else 0f
             },
@@ -638,9 +640,8 @@ private fun DropdownPopupPanel(
             ),
     ) { constraints ->
         val roomPx = overshootRoomPx.roundToInt()
-        val submenu = submenuState
         // 面板随展开键提前挂载：p=0 时内容尚不可见，一级行也还没隐藏，换手不会差帧。
-        val submenuSlotMounted = submenuMounted || submenu?.expandedKey != null
+        val submenuSlotMounted = submenuMounted || submenuState?.expandedKey != null
         val maxContentWidth = if (constraints.maxWidth == Constraints.Infinity) {
             Constraints.Infinity
         } else {
@@ -722,13 +723,13 @@ private fun DropdownPopupPanel(
         )
 
         // 拦截层：盖住一级，点空白处先收二级。收起动画开始即撤掉，避免挡住一级。
-        val scrimPlaceable = if (submenu?.expandedKey != null) {
+        val scrimPlaceable = if (submenuState?.expandedKey != null) {
             subcompose(PopupSlot.Scrim) {
                 Box(
                     modifier = Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                    ) { submenu.collapse() },
+                    ) { submenuState.collapse() },
                 )
             }.first().measure(
                 Constraints.fixed(canvasWidth.roundToInt(), canvasHeight.roundToInt()),
@@ -739,13 +740,13 @@ private fun DropdownPopupPanel(
         val submenuInsetPx = with(localDensity) { SubmenuContentVerticalPadding.toPx() }
 
         val showAbove = anchors.showAbove
-        val downBaseExactPx = (submenu?.anchorTopPx ?: 0f) - submenuInsetPx
-        val upBaseExactPx = roomPx + (submenu?.anchorTopPx ?: 0f) +
-            (submenu?.anchorHeightPx ?: 0f) + submenuInsetPx
+        val downBaseExactPx = (submenuState?.anchorTopPx ?: 0f) - submenuInsetPx
+        val upBaseExactPx = roomPx + (submenuState?.anchorTopPx ?: 0f) +
+            (submenuState?.anchorHeightPx ?: 0f) + submenuInsetPx
         val submenuBaseExactPx = if (showAbove) upBaseExactPx else downBaseExactPx
         val submenuBaseIntPx = submenuBaseExactPx.roundToInt()
         val submenuOffsetRemainderPx = submenuBaseExactPx - submenuBaseIntPx
-        val submenuPlaceable = if (submenuSlotMounted && submenu != null) {
+        val submenuPlaceable = if (submenuSlotMounted && submenuState != null) {
             // 整块菜单退场/预测返回时，二级快速淡出，避免它跟着一级慢慢缩。
             // fraction 从 1 降到 0.75 的过程内淡完，即退场前 25% 就消失。
             val submenuQuickFade: () -> Float = {
@@ -758,7 +759,7 @@ private fun DropdownPopupPanel(
                     materialAlpha = {
                         dropdownSubmenuMaterialAlpha(
                             submenuProgress(),
-                            submenu.expandedKey != null,
+                            submenuState.expandedKey != null,
                         ) * submenuQuickFade()
                     },
                     // 内容与一级行隐藏共用 p>0 判据：p=0 时面板尚未显示、一级行仍可见，
@@ -768,22 +769,22 @@ private fun DropdownPopupPanel(
                     // 收起时阴影比材质更早消失；展开时与材质一致。
                     shadowAlpha = {
                         val p = submenuProgress()
-                        val expanding = submenu.expandedKey != null
+                        val expanding = submenuState.expandedKey != null
                         val base = dropdownSubmenuMaterialAlpha(p, expanding) * submenuQuickFade()
                         if (expanding) base
                         else base * ((p - 0.2f) / 0.8f).coerceIn(0f, 1f)
                     },
                     menuFraction = fractionProgress,
-                    anchorTopPx = submenu.anchorTopPx,
+                    anchorTopPx = submenuState.anchorTopPx,
                     anchorOffsetRemainderPx = submenuOffsetRemainderPx,
-                    collapsedHeightPx = submenu.anchorHeightPx,
+                    collapsedHeightPx = submenuState.anchorHeightPx,
                     // 二级与一级同宽，箭头与勾选才会落在同一条竖线上。
                     panelWidth = with(localDensity) { contentPlaceable.width.toDp() },
                     onHeight = { height ->
-                        if (submenu.panelHeightPx != height) submenu.panelHeightPx = height
+                        if (submenuState.panelHeightPx != height) submenuState.panelHeightPx = height
                     },
                     // 收起动画一开始就关掉本层命中，指针不必移动，命中立即回落到一级。
-                    entriesEnabled = submenu.expandedKey != null,
+                    entriesEnabled = submenuState.expandedKey != null,
                     // 跟随一级的翻转方向：上翻时贴行底向上生长。
                     expandUpward = showAbove,
                     // 列表版二级随展开进度让开 8dp，上翻由面板内部取负。
@@ -791,8 +792,8 @@ private fun DropdownPopupPanel(
                     backdrop = submenuBackdrop,
                     fill = ThemeFill,
                     tone = BrightLargeTone,
-                    header = submenu.header,
-                    content = submenu.content,
+                    header = submenuState.header,
+                    content = submenuState.content,
                 )
             }.first().measure(Constraints())
         } else {
@@ -803,7 +804,7 @@ private fun DropdownPopupPanel(
             glassPlaceable.place(0, 0)
             contentPlaceable.place(roomPx, roomPx)
             scrimPlaceable?.place(0, 0)
-            if (submenu != null && submenuPlaceable != null) {
+            if (submenuState != null && submenuPlaceable != null) {
                 val y = if (showAbove) {
                     submenuBaseIntPx - submenuPlaceable.height
                 } else {
@@ -1028,6 +1029,7 @@ private fun DropdownGlassCanvas(
         rectProvider = rect,
     )
 
+    ProvideGlassPressLight(highlight) {
     Box(
         modifier = Modifier.dropdownPanelShadow(
             rect = rect,
@@ -1070,6 +1072,7 @@ private fun DropdownGlassCanvas(
                 }
             }
         }
+    }
     }
 }
 

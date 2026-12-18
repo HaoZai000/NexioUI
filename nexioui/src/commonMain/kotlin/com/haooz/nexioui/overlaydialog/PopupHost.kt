@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import com.haooz.softglass.melt.GlassMeltGroup
 
 /**
  * 弹层宿主里的一条弹窗。
@@ -44,7 +45,10 @@ internal fun NexioDialogInnerHost(states: SnapshotStateList<NexioDialogEntry>) {
     if (states.isEmpty()) return
     Box(modifier = Modifier.fillMaxSize()) {
         states.forEach { entry ->
-            key(entry) { entry.content() }
+            key(entry) {
+                // 每个弹层独立融球组，避免弹窗/下拉里的玻璃控件与底下页面或其它弹层互融。
+                GlassMeltGroup(modifier = Modifier.fillMaxSize()) { entry.content() }
+            }
         }
     }
 }
@@ -61,7 +65,9 @@ fun NexioPopupHost() {
     if (states.isEmpty()) return
     Box(modifier = Modifier.fillMaxSize()) {
         states.forEach { entry ->
-            key(entry) { entry.content() }
+            key(entry) {
+                GlassMeltGroup(modifier = Modifier.fillMaxSize()) { entry.content() }
+            }
         }
     }
 }

@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import com.haooz.nexioui.dropdown.GlassDragPressScale
 import com.haooz.nexioui.navigationback.NavigationBackState
 import com.haooz.nexioui.navigationback.rememberNavigationBack
 import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
@@ -58,7 +59,7 @@ import com.haooz.softglass.shape.G2SdfCommon
 import kotlinx.coroutines.launch
 
 /** 弹窗边缘高光着色器 */
-internal val SHEET_RIM_SHADER = """
+internal const val SHEET_RIM_SHADER = """
 uniform float2 uSize;
 uniform float uRadius;
 uniform float2 uExt;
@@ -264,7 +265,6 @@ internal fun BlurBottomSheetDragHandle(
     onDragStopped: suspend (Float) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
     // 缩放与宽度共用一条按压进度：动画期间每帧只写一次状态，宽度改在测量期读取。
     val pressProgress = remember { Animatable(0f) }
     var isPressing by remember { mutableStateOf(false) }
@@ -300,15 +300,18 @@ internal fun BlurBottomSheetDragHandle(
         Box(
             modifier = Modifier
                 .layout { measurable, constraints ->
-                    // 45 → 55dp 在测量期读进度：动画只触发重排，不再逐帧重组把手。
-                    val widthPx = with(density) { (45f + 10f * pressProgress.value).dp.roundToPx() }
+                    val widthPx = 45.dp.roundToPx()
                     val placeable = measurable.measure(
                         constraints.copy(minWidth = widthPx, maxWidth = widthPx),
                     )
                     layout(widthPx, placeable.height) { placeable.place(0, 0) }
                 }
                 .height(4.dp)
-                .graphicsLayer { scaleY = 1f + 0.15f * pressProgress.value }
+                .graphicsLayer {
+                    val scale = 1f + GlassDragPressScale * pressProgress.value
+                    scaleX = scale
+                    scaleY = scale
+                }
                 .clip(handleShape)
                 .background(
                     NexioTheme.colorScheme.onSurfaceVariantSummary.copy(

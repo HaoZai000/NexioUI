@@ -17,8 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -53,16 +52,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.zIndex
-import com.haooz.nexioui.interaction.InteractiveHighlight
-import com.haooz.nexioui.internal.GlassDragStretchRatio
-import com.haooz.nexioui.internal.GlassDragTranslationDamping
-import com.haooz.nexioui.internal.computeDragTransform
-import com.haooz.nexioui.material.NexioGlassStyle
-import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.capsuleslider.CapsuleFlingTracker
 import com.haooz.nexioui.capsuleslider.CapsuleSelector
 import com.haooz.nexioui.capsuleslider.CapsuleSlider
 import com.haooz.nexioui.capsuleslider.capsuleSliderPill
+import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.interaction.ProvideGlassPressLight
+import com.haooz.nexioui.internal.computeDragTransform
+import com.haooz.nexioui.material.NexioGlassStyle
+import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
@@ -74,11 +72,11 @@ import com.haooz.softglass.glass.BarFill
 import com.haooz.softglass.glass.BrightLargeTone
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.glass.applySoftGlass
+import com.haooz.softglass.melt.glassTransform
 import com.haooz.softglass.shape.ContinuousCapsule
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.abs
 import kotlin.math.floor
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 
 private const val LIVE_BOTTOM_BAR_PILL_GLASS_KEY = "NexioSoftGlassLiveBottomBarPill"
 
@@ -91,7 +89,7 @@ data class BottomBarItem(
 )
 
 /**
- * 柔光玻璃底栏：左侧页签胶囊。右侧圆钮由调用方单独叠 [IconButton]，不归本组件。
+ * 柔光玻璃底栏：左侧页签胶囊。右侧圆钮由调用方单独叠 [com.haooz.nexioui.iconbutton.IconButton]，不归本组件。
  * 手势由胶囊观察层统一处理：点按切换、拖动跟手、松手吸附最近页签。
  *
  * @param items 页签。
@@ -155,6 +153,7 @@ fun BottomBar(
         InteractiveHighlight(
             animationScope = animationScope,
             isDark = { !isLightTheme },
+            useGlassLight = { glassEffectsOn },
         )
     }
 
@@ -180,7 +179,6 @@ fun BottomBar(
         val flingVelocityThresholdPxPerSec =
             with(us) { CapsuleSlider.FlingVelocityDpPerSecond.toPx() }
         val ltrSign = if (isLtr) 1f else -1f
-        val maxIndex = (itemCount - 1).toFloat()
 
         var currentIndex by remember { mutableIntStateOf(selectedIndex.coerceIn(0, itemCount - 1)) }
         val latestSelected by rememberUpdatedState(selectedIndex)
@@ -224,83 +222,160 @@ fun BottomBar(
         }
 
         // 左侧页签胶囊：层级高于右侧圆钮。
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .offset(x = startX)
-                .width(pillWidthDp)
-                .height(height)
-                .zIndex(1f)
-                .graphicsLayer {
-                    clip = false
-                    val drag = computeDragTransform(
-                        width = size.width,
-                        height = size.height,
-                        fraction = 1f,
-                        pressProgress = pillHighlight.pressProgress,
-                        offset = pillHighlight.offset,
-                        density = this,
-                        shapeAspectRatio = 1f,
-                        stretchRatio = GlassDragStretchRatio,
-                        translationDamping = GlassDragTranslationDamping,
-                        pressScaleDp = 2f,
-                    )
-                    scaleX = drag.scaleX
-                    scaleY = drag.scaleY
-                    translationX = drag.translationX
-                    translationY = drag.translationY
-                }
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = capsuleShape,
-                    effects = pillEffects,
-                    onDrawSurface = if (glassEffectsOn) null else surface,
-                ),
-        ) {
+        ProvideGlassPressLight(pillHighlight) {
             Box(
+
                 modifier = Modifier
-                    .matchParentSize()
-                    .then(pillHighlight.modifier)
-                    .clip(ContinuousCapsule()),
-            )
-            Box(
-                modifier = Modifier.capsuleSliderPill(
-                    selector = capsule,
-                    heightPx = selectorHeightPx,
-                    pressProgress = { pillHighlight.pressProgress },
-                ),
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                items.forEach { item ->
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(ContinuousCapsule())
-                            .semantics { role = Role.Tab },
-                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(
-                            imageVector = item.icon,
-                            contentDescription = item.contentDescription,
-                            modifier = Modifier.size(iconSize),
-                            tint = iconTint,
+
+                    .align(Alignment.CenterStart)
+
+                    .offset(x = startX)
+
+                    .width(pillWidthDp)
+
+                    .height(height)
+
+                    .zIndex(1f)
+
+                    .glassTransform {
+
+                        clip = false
+
+                        val drag = computeDragTransform(
+
+                            width = size.width,
+
+                            height = size.height,
+
+                            fraction = 1f,
+
+                            pressProgress = pillHighlight.pressProgress,
+
+                            offset = pillHighlight.offset,
+
+                            shapeAspectRatio = 1f,
+
                         )
-                        NexioText(
-                            text = item.label,
-                            fontSize = labelFontSize,
-                            fontWeight = FontWeight.Medium,
-                            color = iconTint,
-                            maxLines = 1,
-                        )
+
+                        scaleX = drag.scaleX
+
+                        scaleY = drag.scaleY
+
+                        translationX = drag.translationX
+
+                        translationY = drag.translationY
+
                     }
+
+                    .drawBackdrop(
+
+                        backdrop = backdrop,
+
+                        shape = capsuleShape,
+
+                        effects = pillEffects,
+
+                        onDrawSurface = if (glassEffectsOn) null else surface,
+
+                        // 底栏控件参与融球
+
+                        melt = true,
+
+    
+                    ),
+
+            ) {
+
+                Box(
+
+                    modifier = Modifier
+
+                        .matchParentSize()
+
+                        .then(pillHighlight.modifier)
+
+                        .clip(ContinuousCapsule()),
+
+                )
+
+                Box(
+
+                    modifier = Modifier.capsuleSliderPill(
+
+                        selector = capsule,
+
+                        heightPx = selectorHeightPx,
+
+                        pressProgress = { pillHighlight.pressProgress },
+
+                    ),
+
+                )
+
+                Row(
+
+                    modifier = Modifier
+
+                        .fillMaxSize()
+
+                        .padding(horizontal = 4.dp),
+
+                    verticalAlignment = Alignment.CenterVertically,
+
+                ) {
+
+                    items.forEach { item ->
+
+                        Column(
+
+                            modifier = Modifier
+
+                                .weight(1f)
+
+                                .fillMaxHeight()
+
+                                .clip(ContinuousCapsule())
+
+                                .semantics { role = Role.Tab },
+
+                            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+
+                            horizontalAlignment = Alignment.CenterHorizontally,
+
+                        ) {
+
+                            Icon(
+
+                                imageVector = item.icon,
+
+                                contentDescription = item.contentDescription,
+
+                                modifier = Modifier.size(iconSize),
+
+                                tint = iconTint,
+
+                            )
+
+                            NexioText(
+
+                                text = item.label,
+
+                                fontSize = labelFontSize,
+
+                                fontWeight = FontWeight.Medium,
+
+                                color = iconTint,
+
+                                maxLines = 1,
+
+                            )
+
+                        }
+
+                    }
+
                 }
+
             }
         }
 
@@ -323,7 +398,6 @@ fun BottomBar(
                     flingVelocityThresholdPxPerSec,
                 ) {
                     val touchSlop = viewConfiguration.touchSlop
-                    val flingVelocityThreshold = flingVelocityThresholdPxPerSec
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val downX = down.position.x
@@ -358,7 +432,7 @@ fun BottomBar(
                                     pressedTab.fastCoerceIn(0, itemCount - 1)
                                 }
                                 val flingDir = if (dragging) {
-                                    fling.flingDirection(flingVelocityThreshold, touchSlop) *
+                                    fling.flingDirection(flingVelocityThresholdPxPerSec, touchSlop) *
                                         ltrSign.toInt()
                                 } else {
                                     0

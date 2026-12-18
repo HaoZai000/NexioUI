@@ -1,13 +1,13 @@
 package com.haooz.nexioui.internal
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import com.haooz.nexioui.pressfeedback.DefaultSinkScale
+import com.haooz.nexioui.pressfeedback.DefaultSinkSpec
 
 /**
  * 按压下沉缩放：按住时缩到 [sinkAmount]，松手回弹。
@@ -19,13 +19,12 @@ import androidx.compose.runtime.remember
 internal fun rememberSinkScale(
     interactionSource: InteractionSource,
     enabled: Boolean,
-    sinkAmount: Float = 0.85f,
+    sinkAmount: Float = DefaultSinkScale,
 ): State<Float> {
     val isPressed by interactionSource.collectIsPressedAsState()
-    val spec = remember { spring<Float>(dampingRatio = 0.99f, stiffness = 986.96f) }
     return animateFloatAsState(
         targetValue = if (enabled && isPressed) sinkAmount else 1f,
-        animationSpec = spec,
+        animationSpec = DefaultSinkSpec,
         label = "SinkScale",
     )
 }

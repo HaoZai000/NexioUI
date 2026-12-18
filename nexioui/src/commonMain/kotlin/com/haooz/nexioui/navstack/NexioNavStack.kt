@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalDensity
 import com.haooz.nexioui.navigationback.SWIPE_SMOOTH_ALPHA
 import com.haooz.nexioui.navigationback.rememberNavigationBack
 import com.haooz.nexioui.window.ScreenCornerRadiiPx
+import com.haooz.softglass.melt.GlassMeltGroup
 import com.haooz.nexioui.window.toShape
 import kotlin.math.roundToInt
 import kotlinx.coroutines.async
@@ -108,7 +109,7 @@ fun <T> NexioNavStack(
     /** 从当前进度续播退场；播完才真正移除这一层。 */
     suspend fun settleExit() {
         val exiting = outgoing ?: return
-        val (dur, easing) = resumeOnCurveRange(
+        val [dur, easing] = resumeOnCurveRange(
             fromProgress = progress.value,
             toProgress = 0f,
             fullEasing = config.exitEasing,
@@ -178,7 +179,7 @@ fun <T> NexioNavStack(
                 // 打断的是未播完的出场：回弹即将其播完。
                 scope.launch { settleExit() }
             } else {
-                val (dur, easing) = enterSettle(progress.value, config, config.minGestureRestoreMillis)
+                val [dur, easing] = enterSettle(progress.value, config, config.minGestureRestoreMillis)
                 val depth = latestRoutes.value.size
                 scope.launch { playEnter(progress, mainTransition, depth, dur, easing) }
             }
@@ -230,7 +231,7 @@ fun <T> NexioNavStack(
             settleExit()
         } else {
             withFrameNanos { }
-            val (dur, easing) = enterSettle(progress.value, config, minDuration = 0)
+            val [dur, easing] = enterSettle(progress.value, config, minDuration = 0)
             playEnter(progress, mainTransition, latestRoutes.value.size, dur, easing)
         }
     }
@@ -296,7 +297,7 @@ private fun <T> NavLayerStack(
     onOverlayActivityChanged: ((Boolean) -> Unit)? = null,
     content: @Composable (layerKey: String, T) -> Unit,
 ) {
-    val (stackKeys, exitKey) = layerKeys(routes, exiting, routeKey)
+    val [stackKeys, exitKey] = layerKeys(routes, exiting, routeKey)
     val layers: List<T> = if (exiting != null) routes + exiting.route else routes
     val renderKeys: List<String> = if (exitKey != null) stackKeys + exitKey else stackKeys
 
@@ -384,7 +385,15 @@ private fun PageLayer(
                         }
                     }
                 } else {
-                    Modifier
+                    // 栈顶层占住命中测试但不消费：页面空白处点击不会落穿到底座或被盖页面，
+                    // 子控件手势照常进入 Main pass。
+                    Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent()
+                            }
+                        }
+                    }
                 },
             )
             .skipDrawWhen(paused)
@@ -406,10 +415,14 @@ private fun PageLayer(
             }
             .clipDuringTransition(clipShape, inFlight),
     ) {
-        CompositionLocalProvider(
-            LocalPageVisible provides visible.value,
-            LocalContentFrozen provides frozen.value,
-        ) { content() }
+        // 每个路由页各自一个融球注册表：下层页面静止时只跳过绘制、节点仍在组合树里，
+        // 不隔离的话栈顶页面的融球按钮会把被盖住页面的隐藏按钮当成邻居。
+        GlassMeltGroup(modifier = Modifier.fillMaxSize()) {
+            CompositionLocalProvider(
+                LocalPageVisible provides visible.value,
+                LocalContentFrozen provides frozen.value,
+            ) { content() }
+        }
     }
 }
 

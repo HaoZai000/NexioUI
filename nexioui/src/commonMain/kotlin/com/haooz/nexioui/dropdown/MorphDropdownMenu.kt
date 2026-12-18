@@ -7,8 +7,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,8 +43,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Path
@@ -56,9 +52,16 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.node.requireDensity
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -66,9 +69,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.util.fastFirstOrNull
 import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.interaction.ProvideGlassPressLight
 import com.haooz.nexioui.internal.drawBlurredPathShadow
 import com.haooz.nexioui.material.NexioGlassStyle
 import com.haooz.nexioui.material.NexioMaterial
@@ -92,31 +98,25 @@ import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.glass.ThemeFill
 import com.haooz.softglass.glass.applySoftGlass
+import com.haooz.softglass.melt.glassTransform
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.semantics.onClick as onSemanticsClick
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.node.PointerInputModifierNode
-import androidx.compose.ui.node.requireDensity
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.input.pointer.PointerEvent
-import androidx.compose.ui.input.pointer.PointerId
-import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
-import androidx.compose.ui.util.fastFirstOrNull
-import kotlinx.coroutines.CoroutineScope
+
 /** 进场：尺寸 spring 0.77/220，锚点迁移 spring 0.77/420（取消回位复用同一条曲线）。 */
 private val MenuEnterFractionSpec =
-    spring<Float>(dampingRatio = 0.77f, stiffness = 220f, visibilityThreshold = 0.0001f)
+    spring(dampingRatio = 0.77f, stiffness = 220f, visibilityThreshold = 0.0001f)
 private val MenuEnterOriginSpec =
-    spring<Float>(dampingRatio = 0.77f, stiffness = 420f, visibilityThreshold = 0.0001f)
+    spring(dampingRatio = 0.77f, stiffness = 420f, visibilityThreshold = 0.0001f)
 
 /** 外层为阴影预留的内缩；外部按占位槽真实位置摆放时需减掉。跨模块须 public。 */
 val MorphDropdownShadowPadding = 24.dp
@@ -298,6 +298,8 @@ fun MorphDropdownMenu(
     val originProgress = remember { Animatable(0f) }
     val settleBounce = remember { Animatable(1f) }
     var hasOpened by remember { mutableStateOf(false) }
+    // 退场动画（含位移回弹）完整播完前保持不融球，回到收起态再恢复。
+    var exiting by remember { mutableStateOf(false) }
     val dragSelectState = remember {
         DropdownPanelDragSelectState(maskMode = DropdownMaskMode.Sliding)
     }
@@ -311,7 +313,7 @@ fun MorphDropdownMenu(
     LaunchedEffect(dragSelectState) {
         snapshotFlow {
             Triple(dragSelectState.selected, dragSelectState.isDragging, dragSelectState.moveVersion)
-        }.collectLatest { (selected, dragging, _) ->
+        }.collectLatest { [selected, dragging, _] ->
             // 滑到二级子项后，表头才允许松手收起/悬停自动收起。
             if (selected != null && selected.layer > 0 && selected.hoverAction == null) {
                 submenuState.headerArmed = true
@@ -432,6 +434,7 @@ fun MorphDropdownMenu(
         InteractiveHighlight(
             animationScope = coroutineScope,
             isDark = { GlassEnvironment.isDark },
+            useGlassLight = { useSoftGlass },
             pressProgressOverride = {
                 if (dragSelectState.pressLayer == 0) pressProgress() else 0f
             },
@@ -458,10 +461,6 @@ fun MorphDropdownMenu(
                 fraction = fraction.value,
                 pressProgress = pressProgress() * firstLevelGate.value,
                 offset = dragSelectState.firstLevelOffset * firstLevelGate.value + collapsedDrag.value,
-                density = this,
-                stretchRatio = GlassDragStretchRatio,
-                translationDamping = GlassDragTranslationDamping,
-                pressScaleDp = 2f,
             )
             scaleX = drag.scaleX
             scaleY = drag.scaleY
@@ -504,6 +503,7 @@ fun MorphDropdownMenu(
     LaunchedEffect(show) {
         if (show) {
             hasOpened = true
+            exiting = false
             launch {
                 fraction.animateTo(1f, MenuEnterFractionSpec)
             }
@@ -517,24 +517,31 @@ fun MorphDropdownMenu(
             originProgress.snapTo(0f)
             settleBounce.snapTo(0f)
         } else {
-            launch {
-                fraction.animateTo(
-                    0f,
-                    spring(dampingRatio = 0.85f, stiffness = 650f, visibilityThreshold = 0.0001f)
-                )
+            exiting = true
+            try {
+                val fractionJob = launch {
+                    fraction.animateTo(
+                        0f,
+                        spring(dampingRatio = 0.85f, stiffness = 650f, visibilityThreshold = 0.0001f)
+                    )
+                }
+                // 退出位移回弹：独立欠阻尼 spring，与尺寸 spring 解耦。
+                val bounceJob = launch {
+                    settleBounce.snapTo(1f)
+                    settleBounce.animateTo(
+                        0f,
+                        spring(dampingRatio = 0.52f, stiffness = 220f, visibilityThreshold = 0.0001f)
+                    )
+                }
+                // 这里必须等锚点动画跑完，不能立刻 snapTo
+                originProgress.animateTo(0f, tween(340, easing = MorphExitEasing))
+                fractionJob.join()
+                bounceJob.join()
+                fraction.snapTo(0f)
+                originProgress.snapTo(0f)
+            } finally {
+                exiting = false
             }
-            // 退出位移回弹：独立欠阻尼 spring，与尺寸 spring 解耦。
-            launch {
-                settleBounce.snapTo(1f)
-                settleBounce.animateTo(
-                    0f,
-                    spring(dampingRatio = 0.52f, stiffness = 220f, visibilityThreshold = 0.0001f)
-                )
-            }
-            // 这里必须等锚点动画跑完，不能立刻 snapTo
-            originProgress.animateTo(0f, tween(340, easing = MorphExitEasing))
-            fraction.snapTo(0f)
-            originProgress.snapTo(0f)
         }
     }
 
@@ -550,6 +557,8 @@ fun MorphDropdownMenu(
         ButtonDiameter
     }
     val materialVisible = max(materialAlpha, (f * 5f).coerceIn(0f, 1f))
+    // 展开即退出融球，退场动画期间也保持退出，完全收起后再恢复。
+    val meltInButtonState = !show && !exiting && f <= 0.001f && materialAlpha > 0.01f
     val contentBlur = 6.dp * (1f - abs(2f * f - 1f)).coerceIn(0f, 1f)
     val width = lerp(ButtonDiameter, PanelWidth, f)
     val height = lerp(ButtonDiameter, targetHeight, f)
@@ -560,338 +569,662 @@ fun MorphDropdownMenu(
     val submenuBackdrop = rememberCombinedBackdrop(backdrop, firstLevelBackdrop)
 
     val collapsed = !show && f <= 0.001f
-    Box(
-        modifier = Modifier
-            .padding(MorphDropdownShadowPadding)
-            .then(if (collapsed) Modifier else modifier)
-            .then(
-                when {
-                    collapsed -> Modifier
-                    else -> Modifier.dropdownPanelDragSelect(
-                        state = dragSelectState,
-                        fraction = { fraction.value },
-                        hapticFeedback = hapticFeedback,
-                    )
-                }
-            )
-    ) {
+    ProvideGlassPressLight(interactiveHighlight) {
         Box(
-            modifier = (if (collapsed) modifier else Modifier)
-                // 向上展开贴外层底边：高度增长全部向上
-                .align(if (expandUpward) Alignment.BottomEnd else Alignment.TopEnd)
-                .graphicsLayer {
-                    val o = offsetPx()
-                    val p = originProgress.value
-                    val s = size.width / PanelWidth.toPx()
-                    val k = 0.5f * p * (1f - s)
-                    val pulse = (-settleBounce.value).coerceAtLeast(0f)
-                    val bouncePx = pulse * 12f * density
 
-                    val drag = computeDragTransform(
-                        width = size.width,
-                        height = size.height,
-                        fraction = f,
-                        pressProgress = pressProgress() * firstLevelGate.value,
-                        offset = dragSelectState.firstLevelOffset * firstLevelGate.value + collapsedDrag.value,
-                        density = this,
-                        stretchRatio = GlassDragStretchRatio,
-                        translationDamping = GlassDragTranslationDamping,
-                        pressScaleDp = 2f,
-                    )
-                    translationX = o.x - PanelWidth.toPx() * k + bouncePx + drag.translationX
-                    translationY = if (expandUpward) {
-                        // 镜像正向下移的展开位移：向上展开时改为上移，回弹方向一并翻转
-                        o.y - targetHeight.toPx() * k + bouncePx + drag.translationY
-                    } else {
-                        o.y + targetHeight.toPx() * k - bouncePx + drag.translationY
-                    }
+            modifier = Modifier
 
-                    // 二级展开时一级缩到 0.96。下翻锚右上角、上翻锚右下角
-                    val shrink = 1f - 0.04f * submenuProgress.value
-                    scaleX = shrink
-                    scaleY = shrink
-                    transformOrigin = if (expandUpward) {
-                        TransformOrigin(1f, 1f)
-                    } else {
-                        TransformOrigin(1f, 0f)
-                    }
-                }
-                .size(width = width, height = height)
-                // 面板 root 位置：菜单项据此把 boundsInRoot 换算成面板局部坐标。
-                .onGloballyPositioned {
-                    val bounds = it.boundsInRoot()
-                    dragSelectState.panelTopInRoot = bounds.top
-                    dragSelectState.panelCoordinates = it
-                    dragSelectState.contentBoundsInRoot = bounds
-                }
-                .drawBehind {
-                    val spread = materialVisible
-                    if (spread > 0.01f) {
-                        val shadowColor = if (isLightTheme) ShadowColorLight else ShadowColorDark
-                        val blurRadius = ShadowBlur * density * spread
-                        val shadowSpread = ShadowExtend * density * spread
-                        val r = PanelCornerRadius.toPx()
-                        val ringPath = Path().apply {
-                            addRoundRect(
-                                RoundRect(
-                                    rect = Rect(
-                                        -shadowSpread, -shadowSpread,
-                                        size.width + shadowSpread, size.height + shadowSpread,
-                                    ),
-                                    cornerRadius = CornerRadius(r + shadowSpread, r + shadowSpread),
-                                ),
-                                Path.Direction.Clockwise,
-                            )
-                            addRoundRect(
-                                RoundRect(
-                                    rect = Rect(0f, 0f, size.width, size.height),
-                                    cornerRadius = CornerRadius(r, r),
-                                ),
-                                Path.Direction.CounterClockwise,
-                            )
-                        }
-                        drawBlurredPathShadow(
-                            path = ringPath,
-                            // alpha × ShadowAlphaGain 在浮点域 clamp。
-                            color = shadowColor.copy(
-                                alpha = (shadowColor.alpha * ShadowAlphaGain).coerceAtMost(1f),
-                            ),
-                            blurRadius = blurRadius.coerceAtLeast(0.1f),
+                .padding(MorphDropdownShadowPadding)
+
+                .then(if (collapsed) Modifier else modifier)
+
+                .then(
+
+                    when {
+
+                        collapsed -> Modifier
+
+                        else -> Modifier.dropdownPanelDragSelect(
+
+                            state = dragSelectState,
+
+                            fraction = { fraction.value },
+
+                            hapticFeedback = hapticFeedback,
+
                         )
+
                     }
-                }
+
+                )
+
         ) {
-            // 采样效果：blur 随展开档位过渡；无材质档整体关。
-            val glassEffects: GlassEffectScope.() -> Unit =
-                remember(blurStep, blurDp, panelGlassStyle, collapsedGlassStyle, useSoftGlass) {
-                    {
-                        if (useSoftGlass) {
-                            blur(blurDp.dp.toPx())
-                            runtimeShaderEffect(
-                                key = LIVE_DROPDOWN_GLASS_KEY,
-                                shaderString = SOFT_GLASS_LIVE_SHADER,
-                                uniformShaderName = "content",
-                            ) {
-                                // 收起态/展开态两套材质，在 draw 期按进度择一。
-                                val activeStyle = if (fraction.value < EXPANDED_TONE_THRESHOLD) {
-                                    collapsedGlassStyle
-                                } else {
-                                    panelGlassStyle
-                                }
-                                applySoftGlass(
-                                    style = activeStyle,
-                                    width = size.width,
-                                    height = size.height,
-                                    radiusPx = panelCornerRadiusPx,
+
+            Box(
+
+                modifier = (if (collapsed) modifier else Modifier)
+
+                    // 向上展开贴外层底边：高度增长全部向上
+
+                    .align(if (expandUpward) Alignment.BottomEnd else Alignment.TopEnd)
+
+                    .glassTransform {
+
+                        val o = offsetPx()
+
+                        val p = originProgress.value
+
+                        val s = size.width / PanelWidth.toPx()
+
+                        val k = 0.5f * p * (1f - s)
+
+                        val pulse = (-settleBounce.value).coerceAtLeast(0f)
+
+                        val bouncePx = pulse * 12f * density
+
+
+
+                        val drag = computeDragTransform(
+
+                            width = size.width,
+
+                            height = size.height,
+
+                            fraction = f,
+
+                            pressProgress = pressProgress() * firstLevelGate.value,
+
+                            offset = dragSelectState.firstLevelOffset * firstLevelGate.value + collapsedDrag.value,
+
+                        )
+
+                        translationX = o.x - PanelWidth.toPx() * k + bouncePx + drag.translationX
+
+                        translationY = if (expandUpward) {
+
+                            // 镜像正向下移的展开位移：向上展开时改为上移，回弹方向一并翻转
+
+                            o.y - targetHeight.toPx() * k + bouncePx + drag.translationY
+
+                        } else {
+
+                            o.y + targetHeight.toPx() * k - bouncePx + drag.translationY
+
+                        }
+
+
+
+                        // 二级展开时一级缩到 0.96。下翻锚右上角、上翻锚右下角
+
+                        val shrink = 1f - 0.04f * submenuProgress.value
+
+                        scaleX = shrink
+
+                        scaleY = shrink
+
+                        transformOrigin = if (expandUpward) {
+
+                            TransformOrigin(1f, 1f)
+
+                        } else {
+
+                            TransformOrigin(1f, 0f)
+
+                        }
+
+                    }
+
+                    .size(width = width, height = height)
+
+                    // 面板 root 位置：菜单项据此把 boundsInRoot 换算成面板局部坐标。
+
+                    .onGloballyPositioned {
+
+                        val bounds = it.boundsInRoot()
+
+                        dragSelectState.panelTopInRoot = bounds.top
+
+                        dragSelectState.panelCoordinates = it
+
+                        dragSelectState.contentBoundsInRoot = bounds
+
+                    }
+
+                    .drawBehind {
+
+                        if (materialVisible > 0.01f) {
+
+                            val shadowColor = if (isLightTheme) ShadowColorLight else ShadowColorDark
+
+                            val blurRadius = ShadowBlur * density * materialVisible
+
+                            val shadowSpread = ShadowExtend * density * materialVisible
+
+                            val r = PanelCornerRadius.toPx()
+
+                            val ringPath = Path().apply {
+
+                                addRoundRect(
+
+                                    RoundRect(
+
+                                        rect = Rect(
+
+                                            -shadowSpread, -shadowSpread,
+
+                                            size.width + shadowSpread, size.height + shadowSpread,
+
+                                        ),
+
+                                        cornerRadius = CornerRadius(r + shadowSpread, r + shadowSpread),
+
+                                    ),
+
+                                    Path.Direction.Clockwise,
+
                                 )
+
+                                addRoundRect(
+
+                                    RoundRect(
+
+                                        rect = Rect(0f, 0f, size.width, size.height),
+
+                                        cornerRadius = CornerRadius(r, r),
+
+                                    ),
+
+                                    Path.Direction.CounterClockwise,
+
+                                )
+
                             }
-                        }
-                    }
-                }
-            val solidSurface: (DrawScope.() -> Unit)? = remember(containerColor, useSoftGlass) {
-                if (useSoftGlass) null else {
-                    { drawRect(containerColor) }
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer {
-                        alpha = materialVisible
-                        clip = false
-                    }
-                    .drawBackdrop(
-                        backdrop = backdrop,
-                        shadow = null,
-                        shape = panelShapeBlock,
-                        effects = glassEffects,
-                        layerBlock = glassLayerBlock,
-                        onDrawSurface = solidSurface
-                    )
-            )
 
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    // 二级展开期间一级面板逐帧在变，保持逐帧重录
-                    .then(
-                        if (submenuMounted) {
-                            Modifier.layerBackdrop(firstLevelBackdrop, alwaysRecord = true)
-                        } else Modifier
-                    )
-                    .graphicsLayer(glassLayerBlock)
-                    .clip(panelShape)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .onGloballyPositioned {
-                            dragSelectState.firstLevelHighlightCoordinates = it
-                            collapsedCenter[0] = it.size.width / 2f
-                            collapsedCenter[1] = it.size.height / 2f
-                        }
-                        .then(interactiveHighlight.modifier)
-                )
+                            drawBlurredPathShadow(
 
-                // 菜单内容：按面板中心缩放；向上展开镜像成底边对齐、底边锚点。
-                Column(
-                    modifier = Modifier
-                        .align(if (expandUpward) Alignment.BottomCenter else Alignment.Center)
-                        .requiredWidth(PanelWidth)
-                        .wrapContentHeight(
-                            align = if (expandUpward) Alignment.Bottom else Alignment.CenterVertically,
-                            unbounded = true,
-                        )
-                        .onSizeChanged { panelHeightPx = it.height }
-                        .graphicsLayer {
-                            // 内容可见窗口：f<0.3 全隐、f>0.7 全显。
-                            alpha = ((f - 0.3f) / 0.4f).coerceIn(0f, 1f)
-                            scaleX = contentScale
-                            scaleY = contentScale
-                            transformOrigin = if (expandUpward) {
-                                TransformOrigin(0.5f, 1f)
-                            } else {
-                                TransformOrigin(0.5f, 0.5f)
-                            }
-                        }
-                        .blur(contentBlur)
-                        .padding(vertical = 8.dp)
-                        // 滑选遮罩与菜单项同容器，父层变换一起带。
-                        .dropdownPanelSlidingMask(dragSelectState, layerFilter = 0)
-                ) {
-                    CompositionLocalProvider(
-                        LocalDropdownPanelDragSelect provides dragSelectState,
-                        LocalDropdownSubmenu provides submenuState,
-                    ) {
-                        content()
-                    }
-                }
+                                path = ringPath,
 
-                // 二级展开时把一级整体压暗（裁在面板圆角内）。
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .drawBehind {
-                            val p = submenuProgress.value
-                            if (p > 0.001f) {
-                                // 深浅色统一压向面板底色，不简单压黑/压白。
-                                drawRect(containerColor.copy(alpha = 0.32f * p))
-                            }
-                        },
-                )
-            }
+                                // alpha × ShadowAlphaGain 在浮点域 clamp。
 
-            // 收起态图标
-            if (triggerIcon != null) {
-                Box(
-                    modifier = Modifier
-                        .align(if (expandUpward) Alignment.BottomEnd else Alignment.TopEnd)
-                        .size(ButtonDiameter)
-                        .clip(ContinuousCapsule())
-                        .graphicsLayer {
-                            val iconK = if (show) 2.5f else 1.7f
-                            val p = (fraction.value * iconK).coerceIn(0f, 1f)
-                            alpha = 1f - p
-                            translationX = p * (ButtonDiameter.toPx() / 2f - width.toPx() / 2f)
-                            // 面板中心相对圆钮中心的位移方向随展开方向翻转
-                            val centerShift = p * (height.toPx() / 2f - ButtonDiameter.toPx() / 2f)
-                            translationY = if (expandUpward) -centerShift else centerShift
-                            val press = computeDragTransform(
-                                width = size.width,
-                                height = size.height,
-                                fraction = 0f,
-                                pressProgress = collapsedPress.value,
-                                offset = Offset.Zero,
-                                density = this,
-                                pressScaleDp = 2f,
+                                color = shadowColor.copy(
+
+                                    alpha = (shadowColor.alpha * ShadowAlphaGain).coerceAtMost(1f),
+
+                                ),
+
+                                blurRadius = blurRadius.coerceAtLeast(0.1f),
+
                             )
-                            scaleX = press.scaleX
-                            scaleY = press.scaleY
+
                         }
-                        .then(
-                            if (!show && onExpand != null) collapsedTriggerGesture else Modifier
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = triggerIcon,
-                        contentDescription = triggerContentDescription,
-                        modifier = Modifier.size(triggerIconSize),
-                        tint = triggerIconTint,
-                    )
+
+                    }
+
+            ) {
+
+                // 采样效果：blur 随展开档位过渡；无材质档整体关。
+
+                val glassEffects: GlassEffectScope.() -> Unit =
+
+                    remember(blurStep, blurDp, panelGlassStyle, collapsedGlassStyle, useSoftGlass) {
+
+                        {
+
+                            if (useSoftGlass) {
+
+                                blur(blurDp.dp.toPx())
+
+                                runtimeShaderEffect(
+
+                                    key = LIVE_DROPDOWN_GLASS_KEY,
+
+                                    shaderString = SOFT_GLASS_LIVE_SHADER,
+
+                                    uniformShaderName = "content",
+
+                                ) {
+
+                                    // 收起态/展开态两套材质，在 draw 期按进度择一。
+
+                                    val activeStyle = if (fraction.value < EXPANDED_TONE_THRESHOLD) {
+
+                                        collapsedGlassStyle
+
+                                    } else {
+
+                                        panelGlassStyle
+
+                                    }
+
+                                    applySoftGlass(
+
+                                        style = activeStyle,
+
+                                        width = size.width,
+
+                                        height = size.height,
+
+                                        radiusPx = panelCornerRadiusPx,
+
+                                    )
+
+                                }
+
+                            }
+
+                        }
+
+                    }
+
+                val solidSurface: (DrawScope.() -> Unit)? = remember(containerColor, useSoftGlass) {
+
+                    if (useSoftGlass) null else {
+
+                        { drawRect(containerColor) }
+
+                    }
+
                 }
-            }
 
-        }
-
-        // 二级菜单
-        if (submenuMounted) {
-            if (submenuState.expandedKey != null) {
                 Box(
+
                     modifier = Modifier
+
                         .matchParentSize()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { submenuState.collapse() },
-                )
-            }
-            val insetPx = with(LocalDensity.current) { SubmenuContentVerticalPadding.toPx() }
-            // 锚点固定、单向生长：向下贴行顶边，向上贴行底边，各让开一个内容内边距。
-            val downOffsetPx = (submenuState.anchorTopPx - insetPx).coerceAtLeast(0f)
-            val downOffsetInt = downOffsetPx.roundToInt()
-            // 上翻 slide 为上移 8dp，offset 少退一个 inset，两者抵消后底边贴行底。
-            val upOffsetPx = with(LocalDensity.current) {
-                (targetHeight.toPx() - submenuState.anchorTopPx -
-                    submenuState.anchorHeightPx - insetPx).coerceAtLeast(0f)
-            }
-            val upOffsetInt = upOffsetPx.roundToInt()
-            val submenuOffsetRemainderPx = if (expandUpward) {
-                upOffsetInt - upOffsetPx
-            } else {
-                downOffsetPx - downOffsetInt
-            }
-            val submenuQuickFade: () -> Float = {
-                ((fraction.value - 0.75f) / 0.25f).coerceIn(0f, 1f)
-            }
-            DropdownSubmenuPanel(
-                progress = { submenuProgress.value },
-                materialAlpha = {
-                    dropdownSubmenuMaterialAlpha(submenuProgress.value, submenuOpen) * submenuQuickFade()
-                },
-                contentAlpha = { submenuQuickFade() },
-                dragState = dragSelectState,
-                shadowAlpha = {
-                    val p = submenuProgress.value
-                    val base = dropdownSubmenuMaterialAlpha(p, submenuOpen) * submenuQuickFade()
-                    if (submenuOpen) base
-                    else base * ((p - 0.2f) / 0.8f).coerceIn(0f, 1f)
-                },
-                menuFraction = { fraction.value },
-                anchorTopPx = submenuState.anchorTopPx,
-                anchorOffsetRemainderPx = submenuOffsetRemainderPx,
-                onHeight = { height ->
-                    if (submenuState.panelHeightPx != height) submenuState.panelHeightPx = height
-                },
-                entriesEnabled = submenuOpen,
-                slideDown = true,
-                expandUpward = expandUpward,
-                backdrop = submenuBackdrop,
-                fill = fill,
-                tone = tone,
-                collapsedHeightPx = submenuState.anchorHeightPx,
-                header = submenuState.header,
-                content = submenuState.content,
-                baseStyle = baseStyle,
-                modifier = Modifier
-                    .align(if (expandUpward) Alignment.BottomStart else Alignment.TopStart)
-                    .offset {
-                        IntOffset(
-                            0,
-                            if (expandUpward) -upOffsetInt else downOffsetInt,
+
+                        .graphicsLayer {
+
+                            alpha = materialVisible
+
+                            clip = false
+
+                        }
+
+                        .drawBackdrop(
+
+                            backdrop = backdrop,
+
+                            shadow = null,
+
+                            shape = panelShapeBlock,
+
+                            effects = glassEffects,
+
+                            layerBlock = glassLayerBlock,
+
+                            onDrawSurface = solidSurface,
+
+                            melt = meltInButtonState,
+
+    
                         )
+
+                )
+
+
+
+                Box(
+
+                    modifier = Modifier
+
+                        .matchParentSize()
+
+                        // 二级展开期间一级面板逐帧在变，保持逐帧重录
+
+                        .then(
+
+                            if (submenuMounted) {
+
+                                Modifier.layerBackdrop(firstLevelBackdrop, alwaysRecord = true)
+
+                            } else Modifier
+
+                        )
+
+                        .graphicsLayer(glassLayerBlock)
+
+                        .clip(panelShape)
+
+                ) {
+
+                    Box(
+
+                        modifier = Modifier
+
+                            .matchParentSize()
+
+                            .onGloballyPositioned {
+
+                                dragSelectState.firstLevelHighlightCoordinates = it
+
+                                collapsedCenter[0] = it.size.width / 2f
+
+                                collapsedCenter[1] = it.size.height / 2f
+
+                            }
+
+                            .then(interactiveHighlight.modifier)
+
+                    )
+
+
+
+                    // 菜单内容：按面板中心缩放；向上展开镜像成底边对齐、底边锚点。
+
+                    Column(
+
+                        modifier = Modifier
+
+                            .align(if (expandUpward) Alignment.BottomCenter else Alignment.Center)
+
+                            .requiredWidth(PanelWidth)
+
+                            .wrapContentHeight(
+
+                                align = if (expandUpward) Alignment.Bottom else Alignment.CenterVertically,
+
+                                unbounded = true,
+
+                            )
+
+                            .onSizeChanged { panelHeightPx = it.height }
+
+                            .graphicsLayer {
+
+                                // 内容可见窗口：f<0.3 全隐、f>0.7 全显。
+
+                                alpha = ((f - 0.3f) / 0.4f).coerceIn(0f, 1f)
+
+                                scaleX = contentScale
+
+                                scaleY = contentScale
+
+                                transformOrigin = if (expandUpward) {
+
+                                    TransformOrigin(0.5f, 1f)
+
+                                } else {
+
+                                    TransformOrigin(0.5f, 0.5f)
+
+                                }
+
+                            }
+
+                            .blur(contentBlur)
+
+                            .padding(vertical = 8.dp)
+
+                            // 滑选遮罩与菜单项同容器，父层变换一起带。
+
+                            .dropdownPanelSlidingMask(dragSelectState, layerFilter = 0)
+
+                    ) {
+
+                        CompositionLocalProvider(
+
+                            LocalDropdownPanelDragSelect provides dragSelectState,
+
+                            LocalDropdownSubmenu provides submenuState,
+
+                        ) {
+
+                            content()
+
+                        }
+
+                    }
+
+
+
+                    // 二级展开时把一级整体压暗（裁在面板圆角内）。
+
+                    Box(
+
+                        modifier = Modifier
+
+                            .matchParentSize()
+
+                            .drawBehind {
+
+                                val p = submenuProgress.value
+
+                                if (p > 0.001f) {
+
+                                    // 深浅色统一压向面板底色，不简单压黑/压白。
+
+                                    drawRect(containerColor.copy(alpha = 0.32f * p))
+
+                                }
+
+                            },
+
+                    )
+
+                }
+
+
+
+                // 收起态图标
+
+                if (triggerIcon != null) {
+
+                    Box(
+
+                        modifier = Modifier
+
+                            .align(if (expandUpward) Alignment.BottomEnd else Alignment.TopEnd)
+
+                            .size(ButtonDiameter)
+
+                            .clip(ContinuousCapsule())
+
+                            .graphicsLayer {
+
+                                val iconK = if (show) 2.5f else 1.7f
+
+                                val p = (fraction.value * iconK).coerceIn(0f, 1f)
+
+                                alpha = 1f - p
+
+                                translationX = p * (ButtonDiameter.toPx() / 2f - width.toPx() / 2f)
+
+                                // 面板中心相对圆钮中心的位移方向随展开方向翻转
+
+                                val centerShift = p * (height.toPx() / 2f - ButtonDiameter.toPx() / 2f)
+
+                                translationY = if (expandUpward) -centerShift else centerShift
+
+                                val press = computeDragTransform(
+
+                                    width = size.width,
+
+                                    height = size.height,
+
+                                    fraction = 0f,
+
+                                    pressProgress = collapsedPress.value,
+
+                                    offset = Offset.Zero,
+
+                                )
+
+                                scaleX = press.scaleX
+
+                                scaleY = press.scaleY
+
+                            }
+
+                            .then(
+
+                                if (!show && onExpand != null) collapsedTriggerGesture else Modifier
+
+                            ),
+
+                        contentAlignment = Alignment.Center
+
+                    ) {
+
+                        Icon(
+
+                            imageVector = triggerIcon,
+
+                            contentDescription = triggerContentDescription,
+
+                            modifier = Modifier.size(triggerIconSize),
+
+                            tint = triggerIconTint,
+
+                        )
+
+                    }
+
+                }
+
+
+
+            }
+
+
+
+            // 二级菜单
+
+            if (submenuMounted) {
+
+                if (submenuState.expandedKey != null) {
+
+                    Box(
+
+                        modifier = Modifier
+
+                            .matchParentSize()
+
+                            .clickable(
+
+                                interactionSource = remember { MutableInteractionSource() },
+
+                                indication = null,
+
+                            ) { submenuState.collapse() },
+
+                    )
+
+                }
+
+                val insetPx = with(LocalDensity.current) { SubmenuContentVerticalPadding.toPx() }
+
+                // 锚点固定、单向生长：向下贴行顶边，向上贴行底边，各让开一个内容内边距。
+
+                val downOffsetPx = (submenuState.anchorTopPx - insetPx).coerceAtLeast(0f)
+
+                val downOffsetInt = downOffsetPx.roundToInt()
+
+                // 上翻 slide 为上移 8dp，offset 少退一个 inset，两者抵消后底边贴行底。
+
+                val upOffsetPx = with(LocalDensity.current) {
+
+                    (targetHeight.toPx() - submenuState.anchorTopPx -
+
+                        submenuState.anchorHeightPx - insetPx).coerceAtLeast(0f)
+
+                }
+
+                val upOffsetInt = upOffsetPx.roundToInt()
+
+                val submenuOffsetRemainderPx = if (expandUpward) {
+
+                    upOffsetInt - upOffsetPx
+
+                } else {
+
+                    downOffsetPx - downOffsetInt
+
+                }
+
+                val submenuQuickFade: () -> Float = {
+
+                    ((fraction.value - 0.75f) / 0.25f).coerceIn(0f, 1f)
+
+                }
+
+                DropdownSubmenuPanel(
+
+                    progress = { submenuProgress.value },
+
+                    materialAlpha = {
+
+                        dropdownSubmenuMaterialAlpha(submenuProgress.value, submenuOpen) * submenuQuickFade()
+
                     },
-            )
+
+                    contentAlpha = { submenuQuickFade() },
+
+                    dragState = dragSelectState,
+
+                    shadowAlpha = {
+
+                        val p = submenuProgress.value
+
+                        val base = dropdownSubmenuMaterialAlpha(p, submenuOpen) * submenuQuickFade()
+
+                        if (submenuOpen) base
+
+                        else base * ((p - 0.2f) / 0.8f).coerceIn(0f, 1f)
+
+                    },
+
+                    menuFraction = { fraction.value },
+
+                    anchorTopPx = submenuState.anchorTopPx,
+
+                    anchorOffsetRemainderPx = submenuOffsetRemainderPx,
+
+                    onHeight = { height ->
+
+                        if (submenuState.panelHeightPx != height) submenuState.panelHeightPx = height
+
+                    },
+
+                    entriesEnabled = submenuOpen,
+
+                    slideDown = true,
+
+                    expandUpward = expandUpward,
+
+                    backdrop = submenuBackdrop,
+
+                    fill = fill,
+
+                    tone = tone,
+
+                    collapsedHeightPx = submenuState.anchorHeightPx,
+
+                    header = submenuState.header,
+
+                    content = submenuState.content,
+
+                    baseStyle = baseStyle,
+
+                    modifier = Modifier
+
+                        .align(if (expandUpward) Alignment.BottomStart else Alignment.TopStart)
+
+                        .offset {
+
+                            IntOffset(
+
+                                0,
+
+                                if (expandUpward) -upOffsetInt else downOffsetInt,
+
+                            )
+
+                        },
+
+                )
+
+            }
+
         }
     }
 }

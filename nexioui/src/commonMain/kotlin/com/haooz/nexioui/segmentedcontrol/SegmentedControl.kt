@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,10 +30,6 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import com.haooz.nexioui.capsuleslider.CapsuleFlingTracker
-import com.haooz.nexioui.capsuleslider.CapsuleSelector
-import com.haooz.nexioui.capsuleslider.CapsuleSlider
-import com.haooz.nexioui.capsuleslider.capsuleSliderPill
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -44,7 +40,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.nexioui.capsuleslider.CapsuleFlingTracker
+import com.haooz.nexioui.capsuleslider.CapsuleSelector
+import com.haooz.nexioui.capsuleslider.CapsuleSlider
+import com.haooz.nexioui.capsuleslider.capsuleSliderPill
 import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.interaction.ProvideGlassPressLight
 import com.haooz.nexioui.internal.drawBlurredPathShadow
 import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.text.NexioText
@@ -59,11 +60,10 @@ import com.haooz.softglass.glass.BrightLargeTone
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.glass.applySoftGlass
 import com.haooz.softglass.shape.ContinuousCapsule
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
 
 private const val LIVE_SEGMENT_PILL_GLASS_KEY = "NexioSoftGlassLiveSegmentPill"
 
@@ -138,6 +138,7 @@ fun SegmentedControl(
         InteractiveHighlight(
             animationScope = animationScope,
             isDark = { !isLightTheme },
+            useGlassLight = { glassEffectsOn },
         )
     }
 
@@ -200,80 +201,162 @@ fun SegmentedControl(
             }
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(containerHeight)
-                .drawBehind {
-                    val glassProgress = surfaceAlpha.coerceIn(0f, 1f)
-                    val outline = capsuleShape().createOutline(size, layoutDirection, this@drawBehind)
-                    if (surfaceAlpha > 0.01f) {
-                        val shadowPath = Path().apply {
-                            when (outline) {
-                                is Outline.Rounded -> addRoundRect(outline.roundRect)
-                                is Outline.Generic -> addPath(outline.path)
-                                is Outline.Rectangle -> addRect(outline.rect)
-                            }
-                        }
-                        drawBlurredPathShadow(
-                            path = shadowPath,
-                            color = if (isLightTheme) Color(0x12000000) else Color(0x20000000),
-                            blurRadius = (shadowMaxBlurPx * surfaceAlpha).coerceAtLeast(0.1f),
-                            outer = true,
-                        )
-                    }
-                    // 材质淡入时底色淡出
-                    drawOutline(outline = outline, color = idleColor.copy(alpha = idleColor.alpha * (1f - glassProgress)))
-                },
-        ) {
+        ProvideGlassPressLight(highlight) {
             Box(
+
                 modifier = Modifier
-                    .matchParentSize()
-                    .drawBackdrop(
-                        backdrop = backdrop,
-                        shadow = null,
-                        shape = capsuleShape,
-                        effects = pillEffects,
-                        layerBlock = { alpha = surfaceAlpha },
-                        onDrawSurface = if (glassEffectsOn) null else pillSurface,
-                    ),
-            )
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .clip(ContinuousCapsule())
-                    .then(highlight.modifier),
-            )
-            Box(
-                modifier = Modifier.capsuleSliderPill(
-                    selector = capsule,
-                    heightPx = selectorHeightPx,
-                    pressProgress = { highlight.pressProgress },
-                ),
-            )
-            Row(
-                modifier = Modifier
+
                     .fillMaxWidth()
-                    .height(containerHeight),
-                verticalAlignment = Alignment.CenterVertically,
+
+                    .height(containerHeight)
+
+                    .drawBehind {
+
+                        val glassProgress = surfaceAlpha.coerceIn(0f, 1f)
+
+                        val outline = capsuleShape().createOutline(size, layoutDirection, this@drawBehind)
+
+                        if (surfaceAlpha > 0.01f) {
+
+                            val shadowPath = Path().apply {
+
+                                when (outline) {
+
+                                    is Outline.Rounded -> addRoundRect(outline.roundRect)
+
+                                    is Outline.Generic -> addPath(outline.path)
+
+                                    is Outline.Rectangle -> addRect(outline.rect)
+
+                                }
+
+                            }
+
+                            drawBlurredPathShadow(
+
+                                path = shadowPath,
+
+                                color = if (isLightTheme) Color(0x12000000) else Color(0x20000000),
+
+                                blurRadius = (shadowMaxBlurPx * surfaceAlpha).coerceAtLeast(0.1f),
+
+                                outer = true,
+
+                            )
+
+                        }
+
+                        // 材质淡入时底色淡出
+
+                        drawOutline(outline = outline, color = idleColor.copy(alpha = idleColor.alpha * (1f - glassProgress)))
+
+                    },
+
             ) {
-                options.forEach { label ->
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        NexioText(
-                            text = label,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = labelColor,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                        )
+
+                Box(
+
+                    modifier = Modifier
+
+                        .matchParentSize()
+
+                        .drawBackdrop(
+
+                            backdrop = backdrop,
+
+                            shadow = null,
+
+                            shape = capsuleShape,
+
+                            effects = pillEffects,
+
+                            layerBlock = { alpha = surfaceAlpha },
+
+                            onDrawSurface = if (glassEffectsOn) null else pillSurface,
+
+                            // 分段控件参与融球
+
+                            melt = true,
+
+    
+                        ),
+
+                )
+
+                Box(
+
+                    modifier = Modifier
+
+                        .matchParentSize()
+
+                        .clip(ContinuousCapsule())
+
+                        .then(highlight.modifier),
+
+                )
+
+                Box(
+
+                    modifier = Modifier.capsuleSliderPill(
+
+                        selector = capsule,
+
+                        heightPx = selectorHeightPx,
+
+                        pressProgress = { highlight.pressProgress },
+
+                    ),
+
+                )
+
+                Row(
+
+                    modifier = Modifier
+
+                        .fillMaxWidth()
+
+                        .height(containerHeight),
+
+                    verticalAlignment = Alignment.CenterVertically,
+
+                ) {
+
+                    options.forEach { label ->
+
+                        Box(
+
+                            modifier = Modifier
+
+                                .weight(1f)
+
+                                .fillMaxHeight(),
+
+                            contentAlignment = Alignment.Center,
+
+                        ) {
+
+                            NexioText(
+
+                                text = label,
+
+                                fontSize = 14.sp,
+
+                                fontWeight = FontWeight.Medium,
+
+                                color = labelColor,
+
+                                textAlign = TextAlign.Center,
+
+                                maxLines = 1,
+
+                            )
+
+                        }
+
                     }
+
                 }
+
             }
         }
 
@@ -290,7 +373,6 @@ fun SegmentedControl(
                     flingVelocityThresholdPxPerSec,
                 ) {
                     val touchSlop = viewConfiguration.touchSlop
-                    val flingVelocityThreshold = flingVelocityThresholdPxPerSec
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val downX = down.position.x
@@ -323,7 +405,7 @@ fun SegmentedControl(
                                     pressedTab.coerceIn(0, options.lastIndex)
                                 }
                                 val flingDir = if (dragging) {
-                                    fling.flingDirection(flingVelocityThreshold, touchSlop)
+                                    fling.flingDirection(flingVelocityThresholdPxPerSec, touchSlop)
                                 } else 0
                                 val target = CapsuleSlider.flingTarget(
                                     startIndex = startIndex,

@@ -18,6 +18,12 @@ import androidx.compose.ui.unit.Constraints
 import com.haooz.nexioui.interaction.HoldDownInteraction
 import kotlinx.coroutines.launch
 
+/** 按压缩小反馈的统一倍率；卡片、复选框、课程卡等下沉反馈共用。 */
+const val DefaultSinkScale = 0.94f
+
+/** 按压缩小反馈的统一弹簧。 */
+val DefaultSinkSpec: AnimationSpec<Float> = spring(0.8f, 600f)
+
 /**
  * 按压缩小反馈：按下缩到 [sinkAmount]，松开弹回 1。
  *
@@ -26,8 +32,8 @@ import kotlinx.coroutines.launch
  */
 @Stable
 data class SinkFeedback(
-    val sinkAmount: Float = 0.94f,
-    val animationSpec: AnimationSpec<Float> = spring(0.8f, 600f),
+    val sinkAmount: Float = DefaultSinkScale,
+    val animationSpec: AnimationSpec<Float> = DefaultSinkSpec,
 ) : IndicationNodeFactory {
     override fun create(interactionSource: InteractionSource): DelegatableNode =
         SinkFeedbackNode(interactionSource, sinkAmount, animationSpec)

@@ -178,7 +178,6 @@ internal fun DropdownSubmenuPanel(
     // shape / shapeBlock 必须是稳定引用：drawBackdrop 按引用比较，换了会重录采样层。
     val panelShape: Shape = remember { ContinuousRoundedRectangle(PanelCornerRadius) }
     val panelShapeBlock: () -> Shape = remember(panelShape) { { panelShape } }
-
     val glassEffects: GlassEffectScope.() -> Unit = remember(blurDp, glassStyle, useSoftGlass) {
         {
             if (useSoftGlass) {
@@ -220,7 +219,7 @@ internal fun DropdownSubmenuPanel(
                 if (dragState != null && coordinates != null) dragState.pointerIn(coordinates) else Offset.Zero
             },
             isDark = { GlassEnvironment.isDark },
-            useGlassLight = { useSoftGlass && backdrop != null },
+            useGlassLight = { NexioMaterial.glassEffectsEnabled() && backdrop != null },
         )
     }
     // 二级展开即接管按压/命中；收起一开始就交还一级，指针不用动。
@@ -238,7 +237,6 @@ internal fun DropdownSubmenuPanel(
         animationSpec = tween(140),
         label = "submenuActiveGate",
     )
-
     val localDensity = LocalDensity.current
     // 面板高度每次测量都会算，但只有变化时才写回调用方的 snapshot 状态。
     val reportedHeight = remember { floatArrayOf(-1f) }
@@ -415,7 +413,6 @@ internal fun DropdownSubmenuPanel(
             // 正向内容顶对齐，向上展开镜像成底对齐
             contentPlaceable.place(0, if (expandUpward) currentHeight - naturalHeight else 0)
         }
-
     }
 }
 
@@ -487,7 +484,6 @@ internal fun DropdownMenuRowContent(
         arrowColor = summaryColor
         checkTint = NexioTheme.colorScheme.primary
     }
-
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         if (icon != null) {
             icon(RowIconModifier)

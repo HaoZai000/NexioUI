@@ -165,7 +165,6 @@ fun TabletNavigation(
     val isDark = NexioTheme.isDark
     val density = LocalDensity.current
     val animationScope = rememberCoroutineScope()
-
     val textColor = NexioTheme.colorScheme.onSurfaceContainer.copy(alpha = 0.8f)
     val containerColor = if (isDark) {
         Color(0xFF242424).copy(alpha = NexioMaterial.solidSurfaceAlpha(0.8f))
@@ -175,7 +174,6 @@ fun TabletNavigation(
     val dividerColor =
         if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
     val sectionTitleColor = NexioTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f)
-
 
     // 顶栏只收 inTopBar 的项；slot 映射保持 items 顺序，事件回传原始下标。
     val topBarIndices = remember(items) {
@@ -193,12 +191,10 @@ fun TabletNavigation(
         items.mapIndexedNotNull { index, item -> item.sectionTitle?.let { index to it } }.toMap()
     }
     val groupHeaderHeights = remember(items) { mutableStateMapOf<Int, Float>() }
-
     val sideCorner = rememberTabletNavCorner(screenCornerRadiusPx)
     val sideCornerPx = with(density) { sideCorner.toPx() }
     val morphShape = remember(state, sideCornerPx) { TabletNavMorphShape(state, sideCornerPx) }
     val sideShapeBlock: () -> Shape = remember(morphShape) { { morphShape } }
-
     val sideGlassStyle = NexioMaterial.chromeGlassStyle(
         base = NexioGlassStyle,
         isDark = isDark,
@@ -211,7 +207,7 @@ fun TabletNavigation(
         InteractiveHighlight(
             animationScope = animationScope,
             isDark = { isDark },
-            useGlassLight = { sideGlassOn && backdrop != null },
+            useGlassLight = { NexioMaterial.glassEffectsEnabled() && backdrop != null },
         )
     }
     val sideGlassEffects: GlassEffectScope.() -> Unit =
@@ -240,16 +236,13 @@ fun TabletNavigation(
     val sideSurface: DrawScope.() -> Unit = remember(containerColor) {
         { drawRect(containerColor) }
     }
-
     val statusBarPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val topPadding = topInset ?: if (statusBarPadding > 0.dp) statusBarPadding else 36.dp
-
     val capsuleWidthPx = with(density) {
         (TabletNavDefaults.TopBarPad * 2 + TabletNavDefaults.TopBarButtonWidth +
             TabletNavDefaults.TopBarTabWidth * topBarCount).toPx()
     }
     val capsuleHeightPx = with(density) { TabletNavDefaults.TopBarHeight.toPx() }
-
     val morphMotion = remember(animationScope, items.size) {
         TabletNavMorphMotion(
             animationScope,
@@ -285,7 +278,6 @@ fun TabletNavigation(
             }
         }
     }
-
     val topBarMode = state.topBarMode
     val panelStartInset = TabletNavDefaults.SideInset
 
@@ -295,7 +287,6 @@ fun TabletNavigation(
     val dragSelectState = remember {
         DropdownPanelDragSelectState(maskMode = DropdownMaskMode.Sliding)
     }
-
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isPortrait = maxHeight > maxWidth
         // 竖屏默认折叠（只在首次进入时设置一次）
@@ -305,7 +296,6 @@ fun TabletNavigation(
                 state.expandProgress.floatValue = 0f
             }
         }
-
         val hostHeightPx = with(density) { maxHeight.toPx() }
         val hostWidthPx = with(density) { maxWidth.toPx() }
         val panelStartInsetPx = with(density) { panelStartInset.toPx() }
@@ -314,7 +304,6 @@ fun TabletNavigation(
         val sideBottomInsetPx = with(density) { TabletNavDefaults.BottomInset.toPx() }
         val maskPadPx = with(density) { TabletNavDefaults.PanelPadding.toPx() }
         val sideContentHeightPx = hostHeightPx - sideTopPx - sideBottomInsetPx
-
         val expandedWidthDp = maxOf(
             maxWidth * TabletNavDefaults.ExpandedWidthFraction,
             TabletNavDefaults.ExpandedMinWidth + TabletNavDefaults.SideInset,
@@ -328,7 +317,6 @@ fun TabletNavigation(
             collapsedPanelPx + (expandedPanelPx - collapsedPanelPx) * p
         }
         val sideItemWidthProvider: () -> Float = { sideWidthProvider() - maskPadPx * 2f }
-
         val topBarPadPx = with(density) { TabletNavDefaults.TopBarPad.toPx() }
         val topBarButtonWidthPx = with(density) { TabletNavDefaults.TopBarButtonWidth.toPx() }
         val topBarTabWidthPx = with(density) { TabletNavDefaults.TopBarTabWidth.toPx() }
@@ -337,7 +325,6 @@ fun TabletNavigation(
         val sideItemGapPx = with(density) { TabletNavDefaults.ItemGap.toPx() }
         val buttonFromPx = with(density) { TabletNavDefaults.ItemHeight.toPx() }
         val buttonIconFromPx = with(density) { TabletNavDefaults.IconSize.toPx() }
-
         fun topBarSlotLeftPx(slot: Int): Float =
             topBarPadPx + topBarButtonWidthPx + slot * topBarTabWidthPx
 
@@ -365,7 +352,6 @@ fun TabletNavigation(
                 )
             }
         }
-
         ProvideGlassPressLight(interactiveHighlight) {
         Box(
             modifier = Modifier
@@ -410,7 +396,6 @@ fun TabletNavigation(
                     pressProgress = { interactiveHighlight.pressProgress },
                 )
             }
-
             Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -440,7 +425,6 @@ fun TabletNavigation(
                         onClick = { state.expanded = !state.expanded },
                     )
                 }
-
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -492,7 +476,6 @@ fun TabletNavigation(
                             targetWidthPx = topBarTabWidthPx,
                             targetHeightPx = capsuleHeightPx,
                         )
-
                         if (item.sectionTitle != null) {
                             // 分界线 + 分组标题：只做淡入淡出，始终占着自己的高度
                             Column(
@@ -532,7 +515,6 @@ fun TabletNavigation(
                                 )
                             }
                         }
-
                         Box(modifier = morphItem) {
                             // 分组项折叠时选中态上移补掉分组标题与组内空行。
                             // targetValue 直接带折叠状态：展开=0、折叠=liftPx，切换选中项也在这里
@@ -595,9 +577,7 @@ fun TabletNavigation(
                         }
                     }
                 }
-
                 Spacer(modifier = Modifier.weight(1f))
-
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center,
@@ -733,13 +713,10 @@ private fun TabletNavTopBarStrip(
         with(density) { CapsuleSlider.FlingVelocityDpPerSecond.toPx() }
     val selectedSlot = (topBarIndices.indexOf(selectedIndex).coerceAtLeast(0))
         .coerceIn(0, (count - 1).coerceAtLeast(0))
-
     fun slotLeft(slot: Int): Float = stripLeftPx + slot * tabWidthPx + selectorInsetPx
-
     var currentSlot by remember { mutableIntStateOf(selectedSlot) }
     val latestSelectedSlot by rememberUpdatedState(selectedSlot)
     val latestOnSelect by rememberUpdatedState(onSelect)
-
     val capsule = remember(animationScope, count, tabWidthPx, stripLeftPx, selectorWidthPx) {
         CapsuleSelector(
             scope = animationScope,
@@ -756,7 +733,6 @@ private fun TabletNavTopBarStrip(
         ((capsule.centerPx - stripLeftPx) / tabWidthPx - 0.5f).roundToInt()
             .coerceIn(0, (count - 1).coerceAtLeast(0))
     }
-
     LaunchedEffect(capsule) {
         snapshotFlow { latestSelectedSlot }.collectLatest { slot ->
             if (slot != currentSlot) {
@@ -765,7 +741,6 @@ private fun TabletNavTopBarStrip(
             }
         }
     }
-
     Box(modifier = Modifier.fillMaxSize().zIndex(2f)) {
         // 选中滑块：位置与宽度在 layout 期读
         Box(
@@ -835,20 +810,17 @@ private fun TabletNavTopBarGestures(
                     val downX = down.position.x
                     val startSlot = currentSlot.coerceIn(0, lastIndex)
                     val fling = CapsuleFlingTracker(down.uptimeMillis, downX)
-
                     var dragging = abs(downX - capsule.centerPx) <=
                         tabWidthPx * CapsuleSlider.GrabHalfWidthRatio
                     var pressedSlot = -1
                     var dragAnchorLeft = capsule.leftPx
                     var dragAnchorX = downX
                     var trailVelocity = 0f
-
                     if (!dragging) {
                         pressedSlot = floor((downX - stripLeftPx) / tabWidthPx)
                             .toInt().coerceIn(0, lastIndex)
                         settleToSlot(pressedSlot)
                     }
-
                     var lastX = downX
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Main)
@@ -882,7 +854,6 @@ private fun TabletNavTopBarGestures(
                             latestOnSelect(topBarIndices[target])
                             break
                         }
-
                         val dx = change.position.x - lastX
                         val totalDx = change.position.x - downX
                         fling.onMove(change.uptimeMillis, change.position, downX)
@@ -996,7 +967,6 @@ private fun TabletNavItemContent(
     val gapFromPx = with(density) { TabletNavDefaults.LabelGap.toPx() }
     val labelFromSp = TabletNavDefaults.LabelFontSize.value
     val labelScale = TabletNavDefaults.TopBarLabelFontSize.value / labelFromSp
-
     Layout(
         content = {
             Icon(
@@ -1054,7 +1024,6 @@ private fun TabletNavItemContent(
         val topTextX = (w - textW) / 2f
         val topTextY = (h - textH) / 2f
         val textX = textXFree + (topTextX - textXFree) * p
-
         layout(w.roundToInt(), h.roundToInt()) {
             iconPlaceable.place(startPadPx.roundToInt(), sideIconY.roundToInt())
             textPlaceable?.place(

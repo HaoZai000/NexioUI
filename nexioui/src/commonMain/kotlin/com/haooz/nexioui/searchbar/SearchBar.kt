@@ -83,7 +83,6 @@ import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.backdrop.shadow.glassShadow
-import com.haooz.softglass.backdrop.shadow.glassMeltShadow
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.glass.ThemeFill
 import com.haooz.softglass.glass.applySoftGlass
@@ -98,6 +97,8 @@ import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val SOFT_GLASS_SEARCH_KEY = "NexioSoftGlassSearch"
+private const val GLASS_VISIBLE_ALPHA_THRESHOLD = 0.001f
+private val SEARCH_SHADOW_PADDING = 96.dp
 
 /**
  * 水滴链状态由 [SearchBar] 创建，输入框玻璃面板（水滴主体）在 [InputField] 内读取并接到
@@ -108,16 +109,16 @@ private val LocalSearchBudState = compositionLocalOf<GlassBudState?> { null }
 /**
  * 搜索框：输入框 + 展开时从输入框玻璃末端冒出的水滴操作按钮 + 下方可展开的结果区。
  *
- * 右侧操作按钮没有独立的实色胶囊 / 旧展开动画兜底：它永远是搜索面板水滴链（[GlassBudState]）
- * 的第 0 颗水滴——玻璃由 [InputField] 的 `drawBackdrop(bud = ...)` 画出来，并从面板右端
- * 真实生长 / 回吸；图标只负责用 [glassBudRide] 跟着水滴圆心走。
+ * 右侧操作按钮有两种互斥表现：材质实际可见时是搜索面板水滴链（[GlassBudState]）的第 0 颗
+ * 水滴，由 [InputField] 的 `drawBackdrop(bud = ...)` 画出并从面板右端生长 / 回吸；材质未出现、
+ * 无材质或滚动进度为零时退化为独立实色胶囊，不再挂水滴、融球或按压高光。
  *
  * @param inputField 输入框（通常传 [InputField]）。
  * @param expanded 是否展开。
  * @param actionIcon 展开时右侧显示的图标。
  * @param onActionClick 图标点击回调。
  * @param backdrop 保留以兼容调用方；动作按钮不再自画玻璃，采样源由 [InputField] 的 backdrop 决定。
- * @param backdropAlpha 保留以兼容调用方；水滴玻璃随面板一起显隐，不单独走这里。
+ * @param backdropAlpha 当前材质可见进度；为零时右侧按钮走实色兜底。
  * @param content 展开时显示的内容。
  */
 @Composable
@@ -137,25 +138,27 @@ fun SearchBar(
     val currentOnExpandedChange by rememberUpdatedState(onExpandedChange)
     val density = LocalDensity.current
     val isDarkTheme = NexioTheme.isDark
-    // 无材质 / 材质未出现时，右侧水滴要补与输入框一致的实色底：
-    // 颜色公式与 InputField 的 Row 背景保持一致（玻璃层 alpha 与实色底互补）。
+    val currentIsDarkTheme by rememberUpdatedState(isDarkTheme)
     val materialNone = LocalMaterialNoneEnabled.current
     val glassEffectsOn = NexioMaterial.glassEffectsEnabled()
+    val glassAlpha = backdropAlpha.coerceIn(0f, 1f)
+    // 材质档开启不等于这一帧真的有玻璃：滚动不足时 alpha 仍为 0。
+    // 玻璃、融球、水滴、阴影和高光都必须共用这一份“当前实际可见”判据。
+    val glassActive = glassEffectsOn &&
+        !materialNone &&
+        backdrop != null &&
+        glassAlpha > GLASS_VISIBLE_ALPHA_THRESHOLD
+    val currentGlassActive by rememberUpdatedState(glassActive)
     val containerColor = if (!isDarkTheme) {
         Color(0xFFFAFAFA).copy(if (materialNone) 1f else 0.76f)
     } else {
         Color(0xFF242424).copy(if (materialNone) 1f else 0.84f)
     }
-    val actionSolidColor = when {
-        materialNone -> containerColor
-        glassEffectsOn -> NexioTheme.colorScheme.surfaceContainerHigh
-            .copy(alpha = 1f - backdropAlpha.coerceIn(0f, 1f))
-        backdrop != null -> lerp(
-            NexioTheme.colorScheme.surfaceContainerHigh,
-            containerColor,
-            backdropAlpha.coerceIn(0f, 1f),
-        )
-        else -> NexioTheme.colorScheme.surfaceContainerHigh
+    // 实色兜底只在玻璃不渲染时出现；玻璃可见时水滴负责整个按钮表面，不能再叠一层实色。
+    val actionSolidColor = if (materialNone) {
+        containerColor
+    } else {
+        NexioTheme.colorScheme.surfaceContainerHigh
     }
     // 水滴与主体面板的间隙 = 输入框右侧内边距：停靠后水滴左缘正好与面板右缘隔这一个间距。
     val gapPx = with(density) { insideMargin.width.toPx() }
@@ -198,6 +201,7 @@ fun SearchBar(
     val collapsePanelWidthPx = collapseAnchorWidth + (collapseAnchorSlotWidth - slotWidth.value)
     val restOffsetX = if (collapsing) slotWidth.value - collapseAnchorSlotWidth else 0f
     val budState = rememberGlassBudState(
+        // 实色兜底也复用同一套水滴弹簧 / 轨道；glassActive 只门控真正挂到 shader 的融球。
         expanded = budExpanded && actionEnabled,
         count = 1,
         panelWidthPx = if (collapsing) collapsePanelWidthPx else bodyWpx,
@@ -211,9 +215,10 @@ fun SearchBar(
     val buttonHighlight = remember(buttonScope) {
         InteractiveHighlight(
             animationScope = buttonScope,
-            isDark = { isDarkTheme },
+            isDark = { currentIsDarkTheme },
             // 收起一开始就立即熄灭高光：水滴缩回时不能再叠着一层按压光效。
-            pressFrozen = { !budExpanded },
+            // 实色兜底没有玻璃高光，材质不可见时也不残留 Overlay 光斑。
+            pressFrozen = { !budExpanded || !currentGlassActive },
         )
     }
     val buttonInteractionSource = remember { MutableInteractionSource() }
@@ -240,8 +245,8 @@ fun SearchBar(
 
     // 按钮在水滴缩回时会被禁用并撤掉手势：这里强制松开按压高光，
     // 否则松开动画不会播放，收起瞬间按钮会突然发亮。
-    LaunchedEffect(budExpanded, buttonHighlight) {
-        if (!budExpanded) buttonHighlight.release()
+    LaunchedEffect(budExpanded, glassActive, buttonHighlight) {
+        if (!budExpanded || !glassActive) buttonHighlight.release()
     }
     LaunchedEffect(actionEnabled, expanded) {
         if (!actionEnabled) {
@@ -285,8 +290,6 @@ fun SearchBar(
                 }
             }
             if (actionEnabled) {
-                // 水滴在 Row 里的真实占位槽：总宽 = 水滴直径 + 12dp 尾距；
-                // 槽位左缘 = 输入框外缘（面板右缘 + insideMargin.width），槽内圆心随面板边缘一起移动。
                 Box(
                     modifier = Modifier.width(with(density) { slotWidth.value.coerceAtLeast(0f).toDp() }),
                     contentAlignment = Alignment.CenterStart,
@@ -298,16 +301,27 @@ fun SearchBar(
                                 // requiredSize：槽宽动画期间图标仍按完整水滴直径布局，圆心始终对齐面板右端 + gap + 半径
                                 .requiredSize(slotDp)
                                 .glassBudRide(budState, 0)
-                                // 材质未出现时用与搜索框相同的实色兜底
-                                .background(color = actionSolidColor, shape = ContinuousCapsule())
+                                .then(
+                                    if (glassActive) {
+                                        Modifier
+                                    } else {
+                                        Modifier.background(color = actionSolidColor, shape = ContinuousCapsule())
+                                    },
+                                )
                                 .clip(ContinuousCapsule())
-                                .then(buttonHighlight.modifier)
-                                .then(if (budExpanded) buttonHighlight.gestureModifier else Modifier)
+                                .then(if (glassActive) buttonHighlight.modifier else Modifier)
+                                .then(
+                                    if (glassActive && budExpanded) {
+                                        buttonHighlight.gestureModifier
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .clickable(
                                     interactionSource = buttonInteractionSource,
                                     indication = null,
                                     role = Role.Button,
-                                    enabled = budExpanded,
+                                    enabled = expanded,
                                 ) {
                                     hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
                                     onActionClick()
@@ -383,7 +397,13 @@ fun InputField(
     val glassBlur = NexioMaterial.glassBlurDp()
     val materialNone = LocalMaterialNoneEnabled.current
     val glassEffectsOn = NexioMaterial.glassEffectsEnabled()
-    val meltBinding = rememberGlassMeltBinding(enabled = glassEffectsOn)
+    val glassAlpha = backdropAlpha.coerceIn(0f, 1f)
+    val glassActive = glassEffectsOn &&
+        !materialNone &&
+        backdrop != null &&
+        glassAlpha > GLASS_VISIBLE_ALPHA_THRESHOLD
+    val currentGlassActive by rememberUpdatedState(glassActive)
+    val meltBinding = rememberGlassMeltBinding(enabled = glassActive)
     // 水滴链主体是输入框这块玻璃；状态由 SearchBar 经 LocalSearchBudState 注入
     val budState = LocalSearchBudState.current
     val actualLeadingIcon = leadingIcon ?: {
@@ -446,7 +466,7 @@ fun InputField(
     } else {
         Color(0xFF242424).copy(if (materialNone) 1f else 0.84f)
     }
-    val containerGlassStyle = remember(glassBlur, glassEffectsOn, isLightTheme) {
+    val containerGlassStyle = remember(glassBlur, glassActive, isLightTheme) {
         NexioMaterial.chromeGlassStyle(
             isDark = !isLightTheme,
             fill = ThemeFill,
@@ -454,9 +474,9 @@ fun InputField(
     }
     // drawBackdrop 按引用比较 effects：每帧新建会重新录制采样层
     val containerEffects: GlassEffectScope.() -> Unit =
-        remember(glassBlur, glassEffectsOn, containerGlassStyle) {
+        remember(glassBlur, glassActive, containerGlassStyle) {
             {
-                if (glassEffectsOn) {
+                if (glassActive) {
                     blur(glassBlur.dp.toPx())
                     runtimeShaderEffect(
                         key = SOFT_GLASS_SEARCH_KEY,
@@ -477,15 +497,16 @@ fun InputField(
         InteractiveHighlight(
             animationScope = inputScope,
             isDark = { !resolveIsLightTheme() },
-            useGlassLight = { NexioMaterial.glassEffectsEnabled() && backdrop != null },
+            pressFrozen = { !currentGlassActive },
+            useGlassLight = { currentGlassActive },
         )
     }
     val inputSize = remember { mutableStateOf(IntSize.Zero) }
 
     // 主体按压 / 拖拽形变会带着整块玻璃一起缩放平移，水滴必须反向抵消，
     // 否则搜索框一动，右侧按钮的水珠就会跟着漂。
-    if (budState != null) {
-        LaunchedEffect(budState, inputHighlight) {
+    if (budState != null && glassActive) {
+        LaunchedEffect(budState, glassActive, inputHighlight) {
             snapshotFlow {
                 val size = inputSize.value
                 computeDragTransform(
@@ -510,11 +531,7 @@ fun InputField(
         Box(
             modifier = modifier
                 .onSizeChanged { inputSize.value = it }
-
-                // 参考 TextButton 手感，但缩放 / 拉伸作用在整个搜索框图层上，
-
-                // 让玻璃、文字、点按高光一起跟随形变。
-                .glassTransform {
+                .glassTransform(meltBinding) {
                     clip = false
                     val drag = computeDragTransform(
                         width = size.width,
@@ -532,41 +549,33 @@ fun InputField(
                 .then(expandOnTapModifier)
                 .then(inputHighlight.gestureModifier)
                 .then(
-                    if (backdrop != null) {
+                    if (glassActive && shadowAlpha > 0.01f) {
                         Modifier.glassShadow(
                             binding = meltBinding,
                             glassShape = { capsuleShape },
                             radius = 24.dp * shadowAlpha.coerceIn(0f, 1f),
-                            color = Color.Black.copy(alpha = if (shadowAlpha > 0.01f) 0.1f else 0f),
+                            color = Color.Black.copy(alpha = 0.1f),
                             offset = androidx.compose.ui.unit.DpOffset.Zero,
-                            bud = if (glassEffectsOn) budState else null,
-                            padding = 48.dp,
-                        ).then(
-                            Modifier.glassMeltShadow(
-                                meltBinding,
-                                glassShape = { capsuleShape },
-                                padding = 48.dp,
-                                bud = if (glassEffectsOn) budState else null,
-                            ) {
-                                if (shadowAlpha > 0.01f) {
+                            bud = budState,
+                            padding = SEARCH_SHADOW_PADDING,
+                            additionalShadow = {
                                 // 水滴按钮的投影：与水滴同一圆心 / 缩放 / 位移，绘制在玻璃层之下。
-                                    val bud = budState
-                                    if (bud != null) {
-                                        val ride = bud.ride(0)
-                                        val appear = ride.out.coerceIn(0f, 1f)
-                                        val dropRadius = bud.panelHeightPx * 0.5f * ride.scale
-                                        if (appear > 0.005f && dropRadius > 0.5f) {
-                                            val cx = size.width + bud.gapPx + bud.radius + ride.dx
-                                            val cy = size.height * 0.5f + ride.dy
-                                            val dropPath = Path().apply {
-                                                addOval(Rect(cx - dropRadius, cy - dropRadius, cx + dropRadius, cy + dropRadius))
-                                            }
-                                            drawBlurredPathShadow(
-                                                path = dropPath,
-                                                color = Color.Black.copy(alpha = 0.1f * appear),
-                                                blurRadius = (24f * density * shadowAlpha * appear).coerceAtLeast(0.1f),
-                                            )
+                                val bud = budState
+                                if (bud != null) {
+                                    val ride = bud.ride(0)
+                                    val appear = ride.out.coerceIn(0f, 1f)
+                                    val dropRadius = bud.panelHeightPx * 0.5f * ride.scale
+                                    if (appear > 0.005f && dropRadius > 0.5f) {
+                                        val cx = size.width + bud.gapPx + bud.radius + ride.dx
+                                        val cy = size.height * 0.5f + ride.dy
+                                        val dropPath = Path().apply {
+                                            addOval(Rect(cx - dropRadius, cy - dropRadius, cx + dropRadius, cy + dropRadius))
                                         }
+                                        drawBlurredPathShadow(
+                                            path = dropPath,
+                                            color = Color.Black.copy(alpha = 0.1f * appear),
+                                            blurRadius = (24f * density * shadowAlpha * appear).coerceAtLeast(0.1f),
+                                        )
                                     }
                                 }
                             },
@@ -577,7 +586,7 @@ fun InputField(
                 ),
             contentAlignment = Alignment.CenterStart,
         ) {
-            if (backdrop != null) {
+            if (glassActive && backdrop != null) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -586,20 +595,11 @@ fun InputField(
                             shadow = null,
                             shape = { capsuleShape },
                             effects = containerEffects,
-                            // 按压 / 拖拽形变统一由外层 glassTransform 承担，这里只保留材质透明度：
-
-                            // 挂水滴时玻璃层保持不透明，输入框本体淡入由上层 Row 底色 alpha 承担；
-
-                            // 水滴的实色兜底由右侧按钮自身的 actionSolidColor 背景负责。
-
-                            layerBlock = if (budState != null) null else { { alpha = backdropAlpha } },
+                            // 主体与水滴一起跟随同一份材质透明度，滚动不足时不再绕过淡出。
+                            layerBlock = { alpha = glassAlpha },
                             onDrawSurface = {},
-                            // 搜索框本体参与融球（内部动作按钮玻璃是嵌套层，不参与）
-
-                            melt = glassEffectsOn,
-                            // 水滴从主体末端冒出；按钮不再自画独立玻璃节点
-
-                            bud = if (glassEffectsOn) budState else null,
+                            melt = glassActive,
+                            bud = budState,
                             meltBinding = meltBinding,
                         ),
                 )
@@ -614,7 +614,7 @@ fun InputField(
                             backdrop != null -> lerp(
                                 NexioTheme.colorScheme.surfaceContainerHigh,
                                 containerColor,
-                                backdropAlpha,
+                                glassAlpha,
                             )
                             else -> NexioTheme.colorScheme.surfaceContainerHigh
                         },

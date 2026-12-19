@@ -581,7 +581,7 @@ fun MorphDropdownMenu(
 
                     // 向上展开贴外层底边：高度增长全部向上
                     .align(if (expandUpward) Alignment.BottomEnd else Alignment.TopEnd)
-                    .glassTransform {
+                    .glassTransform(meltBinding) {
                         val o = offsetPx()
                         val p = originProgress.value
                         val s = size.width / PanelWidth.toPx()

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -230,7 +229,7 @@ fun IconButton(
                 .size(buttonHeight)
 
                 // 按压 / 拖拽拉伸的图层变换：用 glassTransform 通知融球几何时钟
-                .glassTransform {
+                .glassTransform(meltBinding) {
                     clip = false
                     val drag = computeDragTransform(
                         width = size.width,
@@ -247,7 +246,6 @@ fun IconButton(
                 .glassShadow(
                     binding = meltBinding,
                     glassShape = buttonShapeBlock,
-                    shadowShape = { CircleShape },
                     radius = 24.dp * shadowAlpha.coerceIn(0f, 1f),
                     color = Color.Black.copy(alpha = if (shadowAlpha > 0.01f) 0.1f else 0f),
                     offset = androidx.compose.ui.unit.DpOffset.Zero,

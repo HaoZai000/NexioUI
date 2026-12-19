@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -110,7 +109,6 @@ fun TextButton(
     val shadowAlpha = if (fillColor != null) 0.06f else 0.4f
     val buttonShape: Shape = remember { ContinuousCapsule() }
     val buttonShapeBlock: () -> Shape = remember { { buttonShape } }
-    val shadowShapeBlock: () -> Shape = remember { { RoundedCornerShape(percent = 50) } }
     val glassBlur = NexioMaterial.glassBlurDp()
     val buttonGlassStyle = NexioMaterial.chromeGlassStyle(
         isDark = !isLightTheme,
@@ -150,7 +148,7 @@ fun TextButton(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .glassTransform {
+                .glassTransform(meltBinding) {
                     clip = false
                     val drag = computeDragTransform(
                         width = size.width,
@@ -166,10 +164,9 @@ fun TextButton(
                 .glassShadow(
                     binding = meltBinding,
                     glassShape = buttonShapeBlock,
-                    shadowShape = shadowShapeBlock,
                     radius = 10.dp,
                     color = shadowColor.copy(alpha = shadowAlpha),
-                    offset = DpOffset.Zero,
+                    offset = DpOffset(0.dp, 4.dp),
                     padding = 24.dp,
                 ),
             contentAlignment = Alignment.Center,

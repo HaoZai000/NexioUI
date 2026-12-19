@@ -146,7 +146,7 @@ fun SegmentedControl(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .glassTransform {
+            .glassTransform(meltBinding) {
                 clip = false
                 val drag = computeDragTransform(
                     width = size.width,

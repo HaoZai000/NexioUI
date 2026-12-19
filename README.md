@@ -2,7 +2,7 @@
 
 可复用的 Compose Multiplatform 控件库，面向 HyperOS / COUI 风格的手机与平板界面。
 
-> 状态：`0.1.11`，API 仍在收敛，升级前请留意 [CHANGELOG](CHANGELOG.md)。
+> 状态：`0.1.12`，API 仍在收敛，升级前请留意 [CHANGELOG](CHANGELOG.md)。
 >
 > 用 AI 生成界面代码时，先让它读 [AGENT.md](AGENT.md)：那是按「每个组件怎么调、有哪些红线」写的操作手册。
 
@@ -24,7 +24,7 @@
 | iOS | `iosArm64` / `iosSimulatorArm64` | iOS 15（Kotlin/Native 默认最低版本，本库未覆盖） |
 | Web | `wasmJs` | 浏览器支持 Wasm 即可；ES module + Skiko 渲染，文本不用另配字体 |
 
-依赖（按仓库当前源码）：Compose Multiplatform `1.13.0`、Kotlin `2.5.0`、SoftGlass `0.1.9`、AGP `9.5.3`、Gradle `9.9.3`。制品按 CMP `1.13.0` 构建。
+依赖（按仓库当前源码）：Compose Multiplatform `1.13.0`、Kotlin `2.5.0`、SoftGlass `0.1.10`、AGP `9.5.3`、Gradle `9.9.3`。制品按 CMP `1.13.0` 构建。
 
 下游 Android 工程的 `compileSdk` 必须 **≥ 37.1**：发布出来的 `nexioui-android` AAR 里 `minCompileSdk=37.1`（SoftGlass 同样如此），低于这个值会在依赖校验阶段直接报错，和在不在本仓库里无关。
 
@@ -64,7 +64,7 @@ dependencyResolutionManagement {
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("com.github.HaoZai000.NexioUI:nexioui:0.1.11")
+    implementation("com.github.HaoZai000.NexioUI:nexioui:0.1.12")
 }
 ```
 
@@ -144,6 +144,8 @@ fun Page() {
 }
 ```
 
+控件本身已按材质档接入融球、按压高光和公共投影：相邻的玻璃按钮 / 底栏会在 8dp 间隙内融合，按压高光在融球 shader 里连续绘制（`GlassPressLightState` 经 `LocalGlassPressLight` 注入），投影由 `glassShadow` 跟随 G2 轮廓并按融球并集场扣空。底层 API 与配置见 SoftGlass 的 `drawBackdrop(melt = true, ...)`、`GlassMeltGroup`、`Modifier.glassShadow(...)`。
+
 三条必须守住的约束：
 
 1. **录制层与玻璃互为兄弟。** 玻璃节点可以是录制层的兄弟、或更外层，但不能是它的子孙。子孙就是自采样：不崩，但画面是自反馈的糊团。
@@ -202,7 +204,7 @@ NexioMaterial.level = NexioMaterialLevel.Liquid
 | 弹层与导航 | `overlaydialog` `overlaypopup` `blurbottomsheet` `dropdown` `navigationback` `navstack` | 对话框、弹出菜单、底部弹窗、下拉菜单、预测性返回、页面栈转场（视差 / 黑幕 / 转场期圆角裁剪 / 玻璃采样信号） |
 | 偏好设置 | `arrowpreference` `checkboxpreference` `switchpreference` | 设置页条目 |
 | 进度 | `progressbar` `progressindicator` | 进度条、线性 / 环形 / 无限加载指示器 |
-| 动效与特效 | `anim` `motion` `ripple` `background` `window` `colorpalette` | 弹簧、形变转场、形变快照与镜像背景（`TransitionLayerSnapshot` / `MirroredSnapshotBackdrop`）、曲线续接（`resumeOnCurve*`）、弧形弯折、水波纹、背景特效、屏幕物理圆角（G2）、取色器 |
+| 动效与特效 | `anim` `motion` `ripple` `background` `window` `colorpalette` | 弹簧、形变转场与并行动画协调（`ParallelMorphCoordinator`）、绘制期源排除（`MorphSourceExclusions`）、半分辨率模糊（`HalfResBlurBox`）、形变快照与镜像背景（`TransitionLayerSnapshot` / `MirroredSnapshotBackdrop`）、曲线续接（`resumeOnCurve*`）、弧形弯折、水波纹、背景特效、屏幕物理圆角（G2）、取色器 |
 | 图标 | `icon` | 160+ 矢量图标：`NexioIcons.Basic.*` 是 8 个基础集，其余每个名字提供默认与 `Light / Normal / Regular / Medium / Demibold` 五档粗细 |
 
 `couigradientblur`（COUI 两遍可变半径高斯）是内部实现：唯一公开的是方向枚举 `CouiGradientDirection`，`Modifier.drawCouiGradientBackdrop(...)` 是 `internal expect`；模糊带本身由 `ProgressiveBlurTopBar` 消费，业务侧不直接调。

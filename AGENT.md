@@ -228,6 +228,13 @@ NexioMaterial.glassEffectsEnabled()
 
 规则：控件内部的模糊半径、底色 alpha、折射都从 `NexioMaterial` 读，**调用点不要写死 blur 或半透明色**；档位数值只在 SoftGlass 的 `GlassTuning` 里维护。需要自定义玻璃样式时传 `baseStyle = NexioMaterial.chromeGlassStyle(isDark = NexioTheme.isDark)`，不要从 `GlassPreset` 另起一套。
 
+#### 2.5.4 融球、按压高光与投影
+
+- 控件已按材质档接入融球与按压高光：`IconButton` / `TextButton` / `SegmentedControl` / `BottomBar` / `TabletNavigation` / `MorphDropdownMenu` / `SearchBar` 内部已传 `melt = glassEffectsOn`、`rememberGlassMeltBinding` 与 `GlassPressLightState`。自定义玻璃控件用 `rememberGlassMeltBinding(enabled = glassEffectsOn)` + `drawBackdrop(..., melt = glassEffectsOn, meltBinding = binding)`；`NexioNavStack` / `NexioPopupHost` / `DialogLayout` 已按路由 / 弹层分层包 `GlassMeltGroup`，业务侧不要再套一层。
+- 自定义 shader 的玻璃（如液态透镜）**不要开 `melt`**：融球路径会跳过 `clipToOwnShape`，依赖实时玻璃 shader 自己用并集场裁透明，自定义 shader 不裁会画成矩形。也与「嵌在底栏里的滑块」一样，嵌套在另一块玻璃里本来就不参与融球。
+- 投影统一用 SoftGlass 的 `Modifier.glassShadow(binding, glassShape, radius, color, offset, spread, scaleX, scaleY, padding, bud, additionalShadow)`，不要自己 `drawBehind` 画玻璃投影；融球时它会用同一并集场通过 `DstIn` 扣掉材质，邻居 / 桥面不会被后画阴影盖住。
+- 按压高光：`InteractiveHighlight(useGlassLight = { NexioMaterial.glassEffectsEnabled() })`，把 `interactiveHighlight.pressLight` 经 `ProvideGlassPressLight(interactiveHighlight)` 注入子树；`drawBackdrop` 默认读取 `LocalGlassPressLight.current`。无材质档 `useGlassLight()` 为 false，自动退回独立 Overlay 高光层。
+
 ### 2.6 动效
 
 ```kotlin
@@ -1091,6 +1098,17 @@ TransitionLayerImage(snapshot, modifier = Modifier.fillMaxWidth())
 - `freezeSource()` 走 `toImageBitmap()`，Android 上是硬件位图，**只能上屏绘制**，别再喂软件 canvas。
 - `MirroredSnapshotBackdrop` 的 `shrink` / `blurRadiusPx` 只在绘制期读，不触发组合或布局；没有渲染效果的平台自动跳过模糊、不降采样。
 
+### 11.2.1 并行动画与连续打断
+
+- 多张卡同时形变 / A 退出中 B 展开用 `rememberParallelMorphCoordinator<T>(captureBackdrop, onSessionRemoved)`：`coordinator.open(sourceIds, payload)` 建会话，覆盖层把各自的 `MorphTransition` 通过 `session.attachMorph(morph)` 挂上；退出 / 续开 / 退出完成分别调 `onExitStart(session)` / `onReopen(session)` / `onExitFinished(session)`。背景快照、排除集合交接与 `backdropScale()` / `backdropBlur()` / `otherBackdropScale()` / `otherBackdropBlur()` 聚合全部由协调器管理，别自己拼排除集合或补间。
+- `rememberMorphTransition` 的 `autoStartSignal` 用于一次性的会话放行信号（如 `{ session.started }`），在协程里收集后直接放行、不触发重组；`Modifier.morphReopenOnCardTap(morph, onMiss = ...)` 处理退出中续开点击；`sourceScale` 默认 1。
+- 卡在另一会话之后的覆盖层用 `HalfResBlurBox(blurRadiusPx = { ... })` 叠共享模糊（半分辨率，半径 0 时不录层）。
+
+### 11.2.2 绘制期源排除与小工具
+
+- 录制形变背景快照前用 `rememberMorphSourceExclusions()`：`excludeSources(sourceIds)` / `restoreSources()`，源元素挂 `Modifier.morphSourceExclusion(id)`（一个节点对应多个源 id 用 `Modifier.morphSourceExclusions(ids)`）。`IconButton` 可直接传 `morphSourceExclusionId`，只排除按钮本体三层、保留外圈阴影。必须在绘制期之外切换；`LazyColumn` / `Card` 的缓存图层会由库自动失效重录。`:gallery` 的 Morph 示例是两帧捕获参考。
+- `Float.morphDimAlpha(isDark, lightMax = MORPH_BACKGROUND_DIM_LIGHT)` 按深浅色换算背景压暗 alpha，浅色不要直接用深色峰值 `0.5f`。
+
 ### 11.3 曲线续播
 
 ```kotlin
@@ -1334,7 +1352,7 @@ OverlayDialog(
 | `topappbar` | `CollapsibleTopAppBar` / `rememberSharedScrollBehavior` / `Modifier.scrollEdge` / `topBarContentTopPadding` | 三件套 |
 | `topbarmaterial` | `rememberTopBarMaterialState` | 材质随滚动显隐 |
 | `progressiveblurtopbar` | `ProgressiveBlurTopBar` | 全屏内容页 |
-| `motion` | `rememberMorphTransition` / `morphClip` / `morphSnapshotBackground` / `MirroredSnapshotBackdrop` / `resumeOnCurve*` / `arcBend` | 形变、快照背景与曲线 |
+| `motion` | `rememberMorphTransition` / `rememberParallelMorphCoordinator` / `morphClip` / `morphSnapshotBackground` / `MirroredSnapshotBackdrop` / `HalfResBlurBox` / `rememberMorphSourceExclusions` / `resumeOnCurve*` / `arcBend` | 形变、并行协调、源排除、快照背景与曲线 |
 | `anim` | `folmeSpring(damping, response)` | 唯一弹簧工厂 |
 | `scrolledge` / `overscroll` / `scrollhaptic` | `Modifier.scrollEdge` / `overScroll*` / `scrollEndHaptic` | 挂滚动容器 |
 | `background` | `BgEffectBackground` / `BgEffectBackgroundWithPreset` / `BgEffectConfig` | `dynamicBackground` 接可见性 |

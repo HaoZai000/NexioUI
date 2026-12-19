@@ -2,18 +2,31 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [0.1.12] - 2026-12-20
 
 ### 新增
 
+- **控件接入融球与按压高光**：`IconButton` / `TextButton` / `SegmentedControl` / `BottomBar` / `TabletNavigation` / `MorphDropdownMenu` / `SearchBar` 等按材质档接入 `drawBackdrop(melt = ...)` 与 `rememberGlassMeltBinding()`；`InteractiveHighlight` 自动持有并同步 `GlassPressLightState`，`ProvideGlassPressLight` 把它注入 `LocalGlassPressLight`，柔光 shader 在融球并集场里连续绘制光斑（无材质档仍走独立 Overlay 高光层）。`NexioNavStack`、`NexioPopupHost` 与 `DialogLayout` 各自使用独立 `GlassMeltGroup`，路由页 / 弹层 / 弹窗不跨层融球。搜索框、底栏与形变菜单接入水滴链（`rememberGlassBudState` / `glassBudRide`）与融球适配。
+- **统一控件投影**：`TextButton` / `IconButton` / `SegmentedControl` / `MorphDropdownMenu` / `SearchBar` / `ListPopupLayout` 改走 SoftGlass 公共 `glassShadow` / `glassMeltShadow` 入口，投影轮廓与 G2 玻璃同源并接入融球遮罩；`SearchBar` 按实际材质状态门控水滴与阴影。
 - **`motion` 新增绘制期源排除**：`MorphSourceExclusions` / `LocalMorphSourceExclusions` / `rememberMorphSourceExclusions()` / `Modifier.morphSourceExclusion(id)`。录制背景快照前调用 `excludeSources(ids)`、冻结快照后调用 `restoreSources()`，被标记的源元素在排除期间整笔跳过自己（不是 alpha=0），源背后的页面内容照常入画。判定在绘制期求值：不用把「隐藏源」做成组合期状态，集合是普通字段、不写 Snapshot 状态，也没有 draw 期写状态的失效回环。新增多源重载 `Modifier.morphSourceExclusions(ids)`，供同名课程聚合卡这类「一个节点对应多个源 id」的场景使用。两个 API 必须在绘制期之外调用：切换时会失效登记节点的绘制图层，让 `LazyColumn` / `Card` 等缓存图层在下一帧根绘制开头重录，源才会真的从快照里消失。`:gallery` 的 Morph 示例已改为两帧捕获（第一帧录带源整页裁卡片快照，第二帧录排除源后的背景快照）。
 - **`IconButton` 预留形变源接入点**：新增可选参数 `morphSourceExclusionId`，排除生效时只跳过按钮本体三层（玻璃 / 高光 / 图标），外层 `drawBehind` 画的外圈阴影照常入画；设置页圆钮这类「只藏按钮、不留阴影缺口」的形变源可直接接入统一排除集合。
 - **`ParallelMorphCoordinator.refreshBackdrop()`**：宿主的页面内容或尺寸变化时按当前排除集合重新录制共享背景，旧快照保持到新快照冻结后才替换，不重播展开动画；校园服务首页的考试预览/窗口变化接入此入口。
 - **`HalfResBlurBox`**：给整块内容叠降采样模糊的容器（`blurRadiusPx` 绘制期读取），半径 > 0 时录进全屏图层、经半分辨率画布降采样模糊再放回，GPU 成本约为全分辨率 1/4；半径为 0 时直接绘制内容、不记图层不占离屏缓冲。形变覆盖层退出时叠其他会话的共享模糊改用它，`ParallelMorphCoordinator` 背景快照就位后的放行等待同步由两帧降为一帧。
 - **`motion` 新增并行动画协调器**：`rememberParallelMorphCoordinator<T>(captureBackdrop, onSessionRemoved)` 管理多个 `ParallelMorphSession<T>`：会话打开即以起点卡态上屏，所有覆盖层仍接管源卡的会话都排除出背景快照（A 退出 + B 展开时排除 `{A, B}`）；A 退出播完后先等只排除剩余会话的新快照冻结，再在同一帧切换快照并移除 A 覆盖层；全部播完直接清空。提供 `backdropScale()` / `backdropBlur()` 聚合及 `otherBackdropScale()` / `otherBackdropBlur()` 供各覆盖层对齐源卡几何与共享模糊；`MorphTransition` 相应新增 `sourceScale`（默认 1）与 `morphReopenOnCardTap(onMiss=...)`。`ParallelMorphCoordinatorTest` 锁住排除集合与交接顺序。
 
+### 变更
+
+- **统一控件跟手形变参数**：胶囊按钮、底栏、搜索栏、分段控件与形变菜单统一走 `computeDragTransform`（拉伸 `0.008`、位移阻尼 `0.028`、按压放大 `4%`、下沉 `0.94`），清理重复常量与本地 `DragTransform` 实现；`glassTransform(binding)` 收紧通知范围，只在几何变化时通知对应绑定或所在组。
+- **搜索框 / 底栏 / 菜单调整**：按压高光与融球状态按实际材质档统一门控，不再在无材质档留下融球注册或高光。
+
+### 性能
+
+- **玻璃控件的融球 / 投影开销收紧**：`glassShadow` 复用融球遮罩避免重复 `saveLayer`，投影层按形状 / 邻居缓存；`glassTransform` 定向通知取代整组广播；`SearchBar` 水滴与阴影按实际材质状态门控。
+
 ### 修复
 
+- **`MorphTransition` 背景压暗支持浅色减弱系数**：新增 `MORPH_BACKGROUND_DIM_LIGHT` / `MORPH_BACKGROUND_DIM_LIGHT_CARD` 与 `Float.morphDimAlpha(isDark, lightMax)`，浅色主题下按比例减弱背景压暗，深色保持原值。
+- **`NativeTextField` 密码框失焦后保持掩码显示**（Skiko 后端）。
 - **`MorphTransition` 全屏预测性返回松手提交时位置/圆角跳变**：背景跟手抬升折进缩放进度时连 `gestureProgress` 也一起清零，页面圆角与跟手纵向偏移在提交首帧直接跳到松手前的终点值；现在只折背景分量，页面手势进度继续按 140ms 松手补间回零。收起期间纵向偏移改为按「松手那一刻的手势进度 × 退出进度」收敛，跟手不满 1 就提交也不再先跳一截（新增 `MorphReleaseContinuityTest` 锁住松手首帧的外框位置与圆角轮廓连续）。
 - **列表内的形变源排除不生效**：`LazyColumn` 的 `clipScrollableContainer`、懒加载项自带的放置图层与 `Card` 的 `continuousSurface` 都是缓存绘制指令的 `graphicsLayer`，未失效时直接重放旧画面、不会走到子节点的 `draw`。只把源排除做成普通字段时，录制整页快照仍会把源画进去（作息编辑页列表行即如此）。现在 `morphSourceExclusion` 改为 `Modifier.Node` 并向集合登记，集合切换时失效这些节点所在的图层，让缓存在下一帧重录；新增 `MorphSourceExclusionTest` 锁住「列表行的源被排除、录制结束能画回来」。
 - **并行形变连续打断修复与起步响应**：`ParallelMorphCoordinator` 等待放行期间保留 `pendingStart`，旧会话这时退出播完触发取消重启后，新会话仍会被放行（此前等待开始就清掉 `pendingStart`，重启会丢掉待放行会话，导致后续并行链路停住）。新增 `hasSessions` 布尔状态（只在 0↔1 变化），配合宿主把会话列表抽出 `CourseEditSessionHost`；`rememberMorphTransition` 新增 `autoStartSignal` 一次性放行信号，在协程里收集并直接放行，`CourseEditScreen` 的会话放行不再触发整页重组也不再额外等一帧。`ParallelMorphCoordinatorTest` 增加等待期重启不丢失放行与 ABCDA 多轮打断循环用例。

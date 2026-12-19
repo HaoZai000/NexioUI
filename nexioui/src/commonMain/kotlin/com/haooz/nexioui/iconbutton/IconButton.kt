@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -13,10 +14,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
@@ -31,7 +29,6 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.haooz.nexioui.internal.computeDragTransform
-import com.haooz.nexioui.internal.drawBlurredPathShadow
 import com.haooz.nexioui.interaction.InteractiveHighlight
 import com.haooz.nexioui.interaction.ProvideGlassPressLight
 import com.haooz.nexioui.material.NexioGlassStyle
@@ -43,6 +40,7 @@ import com.haooz.softglass.backdrop.GlassEffectScope
 import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
+import com.haooz.softglass.backdrop.shadow.glassShadow
 import com.haooz.softglass.glass.BrightTone
 import com.haooz.softglass.glass.GlassFill
 import com.haooz.softglass.glass.GlassTone
@@ -51,6 +49,7 @@ import com.haooz.softglass.glass.ThemeFill
 import com.haooz.softglass.glass.applySoftGlass
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.melt.glassTransform
+import com.haooz.softglass.melt.rememberGlassMeltBinding
 
 private const val LIVE_ICON_BUTTON_GLASS_KEY = "NexioSoftGlassLiveIconButton"
 
@@ -135,7 +134,6 @@ fun IconButton(
         )
     }
 }
-
 /**
  * 内容槽版本：图标由 [content] 自己画，仍在按钮的形变图层内。
  *
@@ -173,13 +171,14 @@ fun IconButton(
     val colorScheme = NexioTheme.colorScheme
     val isLightTheme = !NexioTheme.isDark
     val glassEffectsOn = NexioMaterial.glassEffectsEnabled()
+    val meltBinding = rememberGlassMeltBinding(enabled = glassEffectsOn)
     val interactiveHighlight = remember(animationScope, highlightRadiusScale) {
         InteractiveHighlight(
             animationScope = animationScope,
             isDark = { !isLightTheme },
             radiusScale = { highlightRadiusScale },
             pressFrozen = pressFrozen,
-            useGlassLight = { glassEffectsOn },
+            useGlassLight = { NexioMaterial.glassEffectsEnabled() },
         )
     }
     val resolvedContainerColor = when {
@@ -224,7 +223,6 @@ fun IconButton(
     val buttonOnDrawSurface: DrawScope.() -> Unit = remember(resolvedContainerColor) {
         { drawRect(resolvedContainerColor) }
     }
-
     ProvideGlassPressLight(interactiveHighlight) {
         Box(
             modifier = modifier
@@ -232,7 +230,6 @@ fun IconButton(
                 .size(buttonHeight)
 
                 // 按压 / 拖拽拉伸的图层变换：用 glassTransform 通知融球几何时钟
-
                 .glassTransform {
                     clip = false
                     val drag = computeDragTransform(
@@ -247,40 +244,16 @@ fun IconButton(
                     translationX = drag.translationX
                     translationY = drag.translationY
                 }
-                .drawBehind {
-                    if (shadowAlpha > 0.01f) {
-                        val blurRadius = 10f * density * shadowAlpha
-                        val shadowSpread = 2f * density * shadowAlpha
-                        val outerRadius = size.minDimension / 2f + shadowSpread
-                        val innerRadius = size.minDimension / 2f
-                        val path = Path().apply {
-                            addOval(
-                                Rect(
-                                    center.x - outerRadius,
-                                    center.y - outerRadius,
-                                    center.x + outerRadius,
-                                    center.y + outerRadius,
-                                ),
-                                Path.Direction.Clockwise,
-
-                            )
-                            addOval(
-                                Rect(
-                                    center.x - innerRadius,
-                                    center.y - innerRadius,
-                                    center.x + innerRadius,
-                                    center.y + innerRadius,
-                                ),
-                                Path.Direction.CounterClockwise,
-                            )
-                        }
-                        drawBlurredPathShadow(
-                            path = path,
-                            color = shadowColor.copy(alpha = (shadowColor.alpha * 3.2f).coerceAtMost(1f)),
-                            blurRadius = blurRadius.coerceAtLeast(0.1f),
-                        )
-                    }
-                },
+                .glassShadow(
+                    binding = meltBinding,
+                    glassShape = buttonShapeBlock,
+                    shadowShape = { CircleShape },
+                    radius = 24.dp * shadowAlpha.coerceIn(0f, 1f),
+                    color = Color.Black.copy(alpha = if (shadowAlpha > 0.01f) 0.1f else 0f),
+                    offset = androidx.compose.ui.unit.DpOffset.Zero,
+                    spread = 2.dp * shadowAlpha.coerceIn(0f, 1f),
+                    padding = 36.dp,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -296,7 +269,8 @@ fun IconButton(
                         // 无材质档不跑 shader，必须保留容器色，否则按钮会变成透空圆孔。
                         onDrawSurface = if (glassEffectsOn) null else buttonOnDrawSurface,
                         // 控件参与融球
-                        melt = true,
+                        melt = glassEffectsOn,
+                        meltBinding = meltBinding,
                     )
                     .zIndex(0f),
             )

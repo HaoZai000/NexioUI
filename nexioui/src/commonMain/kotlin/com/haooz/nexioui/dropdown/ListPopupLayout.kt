@@ -68,7 +68,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import com.haooz.nexioui.interaction.InteractiveHighlight
 import com.haooz.nexioui.interaction.ProvideGlassPressLight
-import com.haooz.nexioui.internal.drawBlurredPathShadow
 import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.navigationback.LocalNexioPredictiveBackEnabled
 import com.haooz.nexioui.navigationback.rememberNavigationBack
@@ -85,6 +84,7 @@ import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
+import com.haooz.softglass.backdrop.shadow.glassShadow
 import com.haooz.softglass.glass.BrightLargeTone
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.glass.ThemeFill
@@ -124,12 +124,6 @@ private val DropdownAnchorOffsetX = 7.dp
 private val DropdownAnchorOffsetY = 5.dp
 
 private const val PopupGlassKey = "NexioSoftGlassLiveDropdownPopup"
-
-private const val ShadowArgbLight = 0x1A000000
-private const val ShadowArgbDark = 0x2E000000
-private const val ShadowBlur = 12f
-private const val ShadowExtend = 2f
-private const val ShadowAlphaGain = 3.2f
 
 private const val ContainerAlphaEnter = 7f
 private const val ContainerAlphaExit = 3.6f
@@ -1030,12 +1024,15 @@ private fun DropdownGlassCanvas(
     )
 
     ProvideGlassPressLight(highlight) {
+    val shadowStrength = style.containerAlpha(style.fractionProgress()).coerceIn(0f, 1f)
     Box(
-        modifier = Modifier.dropdownPanelShadow(
-            rect = rect,
-            cornerRadius = style.cornerRadius,
-            isDark = style.isDark,
-            spread = { style.containerAlpha(style.fractionProgress()) },
+        modifier = Modifier.glassShadow(
+            binding = null,
+            glassShape = { panelShape },
+            radius = 24.dp,
+            color = Color.Black.copy(alpha = 0.1f * shadowStrength),
+            offset = androidx.compose.ui.unit.DpOffset.Zero,
+            padding = 48.dp,
         ),
     ) {
         DropdownMaterialLayer(
@@ -1121,54 +1118,4 @@ private fun DropdownMaterialLayer(
                 ),
         )
     }
-}
-
-/** 面板外投射阴影：环形路径 + 模糊，强度随展开进度衰减。 */
-private fun Modifier.dropdownPanelShadow(
-    rect: (Float, Float) -> FloatArray,
-    cornerRadius: Dp,
-    isDark: Boolean,
-    spread: () -> Float,
-): Modifier = drawBehind {
-    val strength = spread()
-    if (strength <= 0.01f) return@drawBehind
-
-    val panelRect = rect(size.width, size.height)
-    val extend = ShadowExtend * density * strength
-    val blurRadius = ShadowBlur * density * strength
-    val radius = cornerRadius.toPx()
-    val argb = if (isDark) ShadowArgbDark else ShadowArgbLight
-    val shadowAlpha = (((argb ushr 24) * ShadowAlphaGain).coerceAtMost(255f)) / 255f
-
-    val path = Path().apply {
-        addRoundRect(
-            RoundRect(
-                rect = Rect(
-                    panelRect[0] - extend,
-                    panelRect[1] - extend,
-                    panelRect[0] + panelRect[2] + extend,
-                    panelRect[1] + panelRect[3] + extend,
-                ),
-                cornerRadius = CornerRadius(radius + extend, radius + extend),
-            ),
-            Path.Direction.Clockwise,
-        )
-        addRoundRect(
-            RoundRect(
-                rect = Rect(
-                    panelRect[0],
-                    panelRect[1],
-                    panelRect[0] + panelRect[2],
-                    panelRect[1] + panelRect[3],
-                ),
-                cornerRadius = CornerRadius(radius, radius),
-            ),
-            Path.Direction.CounterClockwise,
-        )
-    }
-    drawBlurredPathShadow(
-        path = path,
-        color = Color.Black.copy(alpha = shadowAlpha),
-        blurRadius = blurRadius.coerceAtLeast(0.1f),
-    )
 }

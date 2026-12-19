@@ -40,10 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -84,12 +82,15 @@ import com.haooz.softglass.backdrop.GlassEffectScope
 import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
+import com.haooz.softglass.backdrop.shadow.glassShadow
+import com.haooz.softglass.backdrop.shadow.glassMeltShadow
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.glass.ThemeFill
 import com.haooz.softglass.glass.applySoftGlass
 import com.haooz.softglass.melt.GlassBudState
 import com.haooz.softglass.melt.glassBudRide
 import com.haooz.softglass.melt.glassTransform
+import com.haooz.softglass.melt.rememberGlassMeltBinding
 import com.haooz.softglass.melt.rememberGlassBudState
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
@@ -183,7 +184,6 @@ fun SearchBar(
             visibilityThreshold = 0.5f,
         )
     }
-
     val actionEnabled = actionIcon != null && onActionClick != null
     // 右侧水滴槽位宽度：与水滴冒出/收回同时连续变化，输入框跟着平滑缩短 / 伸长。
     val slotWidth = remember { Animatable(0f) }
@@ -197,7 +197,6 @@ fun SearchBar(
     val collapsing = !expanded && collapseAnchorWidth > 0f
     val collapsePanelWidthPx = collapseAnchorWidth + (collapseAnchorSlotWidth - slotWidth.value)
     val restOffsetX = if (collapsing) slotWidth.value - collapseAnchorSlotWidth else 0f
-
     val budState = rememberGlassBudState(
         expanded = budExpanded && actionEnabled,
         count = 1,
@@ -207,7 +206,6 @@ fun SearchBar(
         collapseInPlace = true,
         restOffsetX = restOffsetX,
     )
-
     val buttonScope = rememberCoroutineScope()
     val hapticFeedback = LocalHapticFeedback.current
     val buttonHighlight = remember(buttonScope) {
@@ -245,7 +243,6 @@ fun SearchBar(
     LaunchedEffect(budExpanded, buttonHighlight) {
         if (!budExpanded) buttonHighlight.release()
     }
-
     LaunchedEffect(actionEnabled, expanded) {
         if (!actionEnabled) {
             budExpanded = false
@@ -269,7 +266,6 @@ fun SearchBar(
             slotWidth.animateTo(0f, collapseWidthSpec)
         }
     }
-
     Column(modifier = modifier) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -333,7 +329,6 @@ fun SearchBar(
                 }
             }
         }
-
         AnimatedVisibility(
             visible = expanded,
             modifier = Modifier
@@ -344,7 +339,6 @@ fun SearchBar(
             content()
         }
     }
-
     NavigationBackHandlerFor(
         enabled = expanded,
         onBackCompleted = { currentOnExpandedChange(false) },
@@ -389,9 +383,9 @@ fun InputField(
     val glassBlur = NexioMaterial.glassBlurDp()
     val materialNone = LocalMaterialNoneEnabled.current
     val glassEffectsOn = NexioMaterial.glassEffectsEnabled()
+    val meltBinding = rememberGlassMeltBinding(enabled = glassEffectsOn)
     // 水滴链主体是输入框这块玻璃；状态由 SearchBar 经 LocalSearchBudState 注入
     val budState = LocalSearchBudState.current
-
     val actualLeadingIcon = leadingIcon ?: {
         Box(
             modifier = Modifier.padding(
@@ -407,7 +401,6 @@ fun InputField(
             )
         }
     }
-
     val actualTrailingIcon = trailingIcon ?: {
         AnimatedVisibility(
             visible = query.isNotEmpty(),
@@ -432,12 +425,10 @@ fun InputField(
             }
         }
     }
-
     val textAlpha = remember { Animatable(1f) }
     val inputTextStyle = NexioTheme.textStyles.main
         .copy(fontWeight = FontWeight.Medium)
         .merge(textStyle)
-
     val labelText by remember(query, expanded, label) {
         derivedStateOf { if (!(query.isNotEmpty() || expanded)) label else "" }
     }
@@ -449,14 +440,12 @@ fun InputField(
     } else {
         Modifier.pointerInput(Unit) { detectTapGestures { currentOnExpandedChange(true) } }
     }
-
     val isLightTheme = resolveIsLightTheme()
     val containerColor = if (isLightTheme) {
         Color(0xFFFAFAFA).copy(if (materialNone) 1f else 0.76f)
     } else {
         Color(0xFF242424).copy(if (materialNone) 1f else 0.84f)
     }
-    val shadowColor = if (isLightTheme) Color(0x12000000) else Color(0x20000000)
     val containerGlassStyle = remember(glassBlur, glassEffectsOn, isLightTheme) {
         NexioMaterial.chromeGlassStyle(
             isDark = !isLightTheme,
@@ -483,13 +472,12 @@ fun InputField(
                 }
             }
         }
-
     val inputScope = rememberCoroutineScope()
     val inputHighlight = remember(inputScope) {
         InteractiveHighlight(
             animationScope = inputScope,
             isDark = { !resolveIsLightTheme() },
-            useGlassLight = { glassEffectsOn && backdrop != null },
+            useGlassLight = { NexioMaterial.glassEffectsEnabled() && backdrop != null },
         )
     }
     val inputSize = remember { mutableStateOf(IntSize.Zero) }
@@ -518,162 +506,86 @@ fun InputField(
             }
         }
     }
-
     ProvideGlassPressLight(inputHighlight) {
         Box(
-
             modifier = modifier
-
                 .onSizeChanged { inputSize.value = it }
 
                 // 参考 TextButton 手感，但缩放 / 拉伸作用在整个搜索框图层上，
 
                 // 让玻璃、文字、点按高光一起跟随形变。
-
                 .glassTransform {
-
                     clip = false
-
                     val drag = computeDragTransform(
-
                         width = size.width,
-
                         height = size.height,
-
                         fraction = 1f,
-
                         pressProgress = inputHighlight.pressProgress,
-
                         offset = inputHighlight.offset,
-
                         shapeAspectRatio = 1f,
-
                     )
-
                     scaleX = drag.scaleX
-
                     scaleY = drag.scaleY
-
                     translationX = drag.translationX
-
                     translationY = drag.translationY
-
                 }
-
                 .then(expandOnTapModifier)
-
                 .then(inputHighlight.gestureModifier)
-
                 .then(
-
                     if (backdrop != null) {
-
-                        Modifier.drawBehind {
-
-                            if (shadowAlpha > 0.01f) {
-
-                                val maxBlurRadius = 10f * density
-
-                                val blurRadius = maxBlurRadius * shadowAlpha
-
-                                val composePath = Path().apply {
-
-                                    val outline = capsuleShape.createOutline(size, layoutDirection, this@drawBehind)
-
-                                    when (outline) {
-
-                                        is Outline.Rounded -> addRoundRect(outline.roundRect)
-
-                                        is Outline.Generic -> addPath(outline.path)
-
-                                        is Outline.Rectangle -> addRect(outline.rect)
-
-                                    }
-
-                                }
-
-                                drawBlurredPathShadow(
-
-                                    path = composePath,
-
-                                    color = shadowColor,
-
-                                    blurRadius = blurRadius.coerceAtLeast(0.1f),
-
-                                )
-
+                        Modifier.glassShadow(
+                            binding = meltBinding,
+                            glassShape = { capsuleShape },
+                            radius = 24.dp * shadowAlpha.coerceIn(0f, 1f),
+                            color = Color.Black.copy(alpha = if (shadowAlpha > 0.01f) 0.1f else 0f),
+                            offset = androidx.compose.ui.unit.DpOffset.Zero,
+                            bud = if (glassEffectsOn) budState else null,
+                            padding = 48.dp,
+                        ).then(
+                            Modifier.glassMeltShadow(
+                                meltBinding,
+                                glassShape = { capsuleShape },
+                                padding = 48.dp,
+                                bud = if (glassEffectsOn) budState else null,
+                            ) {
+                                if (shadowAlpha > 0.01f) {
                                 // 水滴按钮的投影：与水滴同一圆心 / 缩放 / 位移，绘制在玻璃层之下。
-
-                                val bud = budState
-
-                                if (bud != null) {
-
-                                    val ride = bud.ride(0)
-
-                                    val appear = ride.out.coerceIn(0f, 1f)
-
-                                    val dropRadius = bud.panelHeightPx * 0.5f * ride.scale
-
-                                    if (appear > 0.005f && dropRadius > 0.5f) {
-
-                                        val cx = size.width + bud.gapPx + bud.radius + ride.dx
-
-                                        val cy = size.height * 0.5f + ride.dy
-
-                                        val dropPath = Path().apply {
-
-                                            addOval(Rect(cx - dropRadius, cy - dropRadius, cx + dropRadius, cy + dropRadius))
-
+                                    val bud = budState
+                                    if (bud != null) {
+                                        val ride = bud.ride(0)
+                                        val appear = ride.out.coerceIn(0f, 1f)
+                                        val dropRadius = bud.panelHeightPx * 0.5f * ride.scale
+                                        if (appear > 0.005f && dropRadius > 0.5f) {
+                                            val cx = size.width + bud.gapPx + bud.radius + ride.dx
+                                            val cy = size.height * 0.5f + ride.dy
+                                            val dropPath = Path().apply {
+                                                addOval(Rect(cx - dropRadius, cy - dropRadius, cx + dropRadius, cy + dropRadius))
+                                            }
+                                            drawBlurredPathShadow(
+                                                path = dropPath,
+                                                color = Color.Black.copy(alpha = 0.1f * appear),
+                                                blurRadius = (24f * density * shadowAlpha * appear).coerceAtLeast(0.1f),
+                                            )
                                         }
-
-                                        drawBlurredPathShadow(
-
-                                            path = dropPath,
-
-                                            color = shadowColor.copy(alpha = shadowColor.alpha * appear),
-
-                                            blurRadius = blurRadius.coerceAtLeast(0.1f),
-
-                                        )
-
                                     }
-
                                 }
-
-                            }
-
-                        }
-
+                            },
+                        )
                     } else {
-
                         Modifier
-
                     },
-
                 ),
-
             contentAlignment = Alignment.CenterStart,
-
         ) {
-
             if (backdrop != null) {
-
                 Box(
-
                     modifier = Modifier
-
                         .matchParentSize()
-
                         .drawBackdrop(
-
                             backdrop = backdrop,
-
                             shadow = null,
-
                             shape = { capsuleShape },
-
                             effects = containerEffects,
-
                             // 按压 / 拖拽形变统一由外层 glassTransform 承担，这里只保留材质透明度：
 
                             // 挂水滴时玻璃层保持不透明，输入框本体淡入由上层 Row 底色 alpha 承担；
@@ -681,157 +593,86 @@ fun InputField(
                             // 水滴的实色兜底由右侧按钮自身的 actionSolidColor 背景负责。
 
                             layerBlock = if (budState != null) null else { { alpha = backdropAlpha } },
-
                             onDrawSurface = {},
-
                             // 搜索框本体参与融球（内部动作按钮玻璃是嵌套层，不参与）
 
-                            melt = true,
-
+                            melt = glassEffectsOn,
                             // 水滴从主体末端冒出；按钮不再自画独立玻璃节点
 
-                            bud = budState,
-
-    
+                            bud = if (glassEffectsOn) budState else null,
+                            meltBinding = meltBinding,
                         ),
-
                 )
-
             }
-
             Row(
-
                 modifier = Modifier
-
                     .background(
-
                         color = when {
-
                             materialNone -> containerColor
-
                             glassEffectsOn -> NexioTheme.colorScheme.surfaceContainerHigh
-
                                 .copy(alpha = 1f - backdropAlpha.coerceIn(0f, 1f))
-
                             backdrop != null -> lerp(
-
                                 NexioTheme.colorScheme.surfaceContainerHigh,
-
                                 containerColor,
-
                                 backdropAlpha,
-
                             )
-
                             else -> NexioTheme.colorScheme.surfaceContainerHigh
-
                         },
-
                         shape = capsuleShape,
-
                     )
-
                     .clip(capsuleShape)
-
                     .then(inputHighlight.modifier)
-
                     .fillMaxWidth(),
-
                 verticalAlignment = Alignment.CenterVertically,
-
             ) {
-
                 actualLeadingIcon()
-
                 Box(
-
                     modifier = Modifier
-
                         .weight(1f)
-
                         .heightIn(min = SearchBarDefaults.InputFieldMinHeight),
-
                     contentAlignment = Alignment.CenterStart,
-
                 ) {
-
                     val mergedLabelStyle = remember(textStyle) {
-
                         TextStyle(
-
                             fontSize = SearchBarDefaults.InputFieldFontSize,
-
                             fontWeight = FontWeight.Medium,
-
                         ).merge(textStyle)
-
                     }
-
                     NexioText(
-
                         text = labelText,
-
                         style = mergedLabelStyle,
-
                         color = NexioTheme.colorScheme.onSurfaceContainerHigh,
-
                     )
-
                     Box(modifier = Modifier.graphicsLayer { alpha = textAlpha.value }) {
 
                         // 胶囊外壳自己画玻璃，输入区只负责文字
 
                         NativeTextField(
-
                             value = query,
-
                             onValueChange = currentOnQueryChange,
-
                             modifier = Modifier
-
                                 .fillMaxWidth()
-
                                 .semantics {
-
                                     onClick {
-
                                         currentOnExpandedChange(true)
-
                                         true
-
                                     }
-
                                 },
-
                             hint = "",
-
                             textStyle = inputTextStyle,
-
                             singleLine = true,
-
                             enabled = enabled && workaroundEnabled,
-
                             requestFocus = expanded,
-
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-
                             onDone = { currentOnSearch(query) },
-
                             onFocusChanged = { if (it) currentOnExpandedChange(true) },
-
                         )
-
                     }
-
                 }
-
                 actualTrailingIcon()
-
             }
-
         }
     }
-
     LaunchedEffect(expanded) {
         if (!expanded && query.isNotEmpty()) {
             delay(100.milliseconds)

@@ -31,6 +31,13 @@ internal fun DialogLayout(
 
     if (states == null) {
         if (!visible) return
+        // 就地绘制时向宿主上报可见期（含退场动画）：宿主不能只看调用方 show 就停止放置子树。
+        LocalNexioInlineDialogPresence.current?.let { presence ->
+            DisposableEffect(presence) {
+                presence.visibleCount++
+                onDispose { presence.visibleCount-- }
+            }
+        }
         GlassMeltGroup(
             modifier = if (renderInRootScaffold) {
                 Modifier.fillMaxSize().zIndex(1f)

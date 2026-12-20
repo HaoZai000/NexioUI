@@ -2,6 +2,24 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.1.13] - 2026-12-20
+
+### 修复
+
+- **`BlurBottomSheet` 预测性返回跟手受 `LocalNexioPredictiveBackEnabled` 开关控制**：开关关闭时不再把系统返回手势进度写入 `backProgress`，普通退场仍走 `backState.handler`（平板版同步）。
+
+### 新增
+
+- **就地弹层向宿主上报可见期**：新增 `NexioInlineDialogPresence` / `LocalNexioInlineDialogPresence`；`DialogLayout` 回退路径在可见期（含退场动画）向宿主计数，供 `HostedOverlay` 据此保持子树放置。
+
+### 变更
+
+- **微调 Morph 展开与背景缩放时长**：页面展开 `580/520ms` 调为 `570/510ms`，背景缩放展开 `760ms` 调为 `750ms`。
+
+### 构建
+
+- SoftGlass 依赖升至 `0.1.11`。
+
 ## [0.1.12] - 2026-12-20
 
 ### 新增

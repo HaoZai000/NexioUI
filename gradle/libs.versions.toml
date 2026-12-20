@@ -5,7 +5,7 @@ kotlin = "2.5.0"
 composeMultiplatform = "1.13.0"
 kotlinxCoroutines = "1.11.0"
 kotlinxDatetime = "0.8.0"
-softglass = "0.1.10"
+softglass = "0.1.11"
 navigationevent = "1.1.2"
 
 [libraries]

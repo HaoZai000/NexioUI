@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.haooz.nexioui.motion.resumeTweenBack
 import com.haooz.nexioui.material.NexioMaterial
+import com.haooz.nexioui.navigationback.LocalNexioPredictiveBackEnabled
 import com.haooz.nexioui.textfield.LocalNexioTextFieldInDialog
 import com.haooz.nexioui.segmentedcontrol.LocalNexioSegmentedInDialog
 import com.haooz.nexioui.overlaydialog.DialogLayout
@@ -313,10 +314,11 @@ private fun BlurBottomSheetContent(
         },
     )
 
+    val predictiveBackEnabled by rememberUpdatedState(LocalNexioPredictiveBackEnabled.current)
     LaunchedEffect(Unit) {
         snapshotFlow { backState.backProgress() }
             .collect { progress ->
-                if (progress != null) {
+                if (progress != null && predictiveBackEnabled) {
                     backProgress.snapTo(progress)
                 }
             }

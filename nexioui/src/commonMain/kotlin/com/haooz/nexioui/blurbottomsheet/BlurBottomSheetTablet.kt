@@ -58,6 +58,7 @@ import com.haooz.nexioui.textfield.LocalNexioTextFieldInDialog
 import com.haooz.nexioui.segmentedcontrol.LocalNexioSegmentedInDialog
 import com.haooz.nexioui.overlaydialog.DialogLayout
 import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
+import com.haooz.nexioui.navigationback.LocalNexioPredictiveBackEnabled
 import com.haooz.nexioui.scrolledge.LocalScrollEdgeState
 import com.haooz.nexioui.scrolledge.ScrollEdgeState
 import com.haooz.nexioui.theme.NexioTheme
@@ -259,10 +260,11 @@ private fun BlurBottomSheetTabletContent(
         },
     )
 
+    val predictiveBackEnabled by rememberUpdatedState(LocalNexioPredictiveBackEnabled.current)
     LaunchedEffect(Unit) {
         snapshotFlow { backState.backProgress() }
             .collect { progress ->
-                if (progress != null) {
+                if (progress != null && predictiveBackEnabled) {
                     backProgress.snapTo(progress)
                 }
             }

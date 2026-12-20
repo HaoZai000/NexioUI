@@ -103,8 +103,8 @@ const val HoldOpenDefault = 0.16f
 const val HoldExitDefault = 0.2f
 
 /** 展开时长；位移略快于缩放。 */
-const val MORPH_OPEN_MILLIS = 580
-const val MORPH_OPEN_TRANS_MILLIS = 520
+const val MORPH_OPEN_MILLIS = 570
+const val MORPH_OPEN_TRANS_MILLIS = 510
 
 /** 收起时背景模糊消退时长。 */
 const val MORPH_EXIT_BLUR_MILLIS = 320
@@ -116,7 +116,7 @@ const val MORPH_GESTURE_RELEASE_MILLIS = 140
 const val MORPH_BACKGROUND_SHRINK = 0.9f
 
 /** 背景快照缩放的展开 / 收起时长（比页面慢一拍，形成错峰）。 */
-const val MORPH_BACKGROUND_SCALE_OPEN_MILLIS = 760
+const val MORPH_BACKGROUND_SCALE_OPEN_MILLIS = 750
 const val MORPH_BACKGROUND_SCALE_EXIT_MILLIS = 520
 
 /** 背景压暗峰值（深色模式）：黑幕 alpha = 展开进度 × 该值。 */
@@ -641,7 +641,7 @@ fun rememberMorphTransition(
     val gestureProgress = remember { Animatable(0f) }
 
     // 背景模糊/缩放由 morph 自己驱动，宿主只读值：开、关、续开、打断都在这里对齐；
-    // 各段时长沿用原来的错峰（缩放 760/520、模糊 580/320）。
+    // 各段时长沿用原来的错峰（缩放 750/520、模糊 570/320）。
     val backgroundScaleProgress = remember { Animatable(if (embedded) 1f else 0f) }
     val backgroundBlurProgress = remember { Animatable(if (embedded) 1f else 0f) }
 

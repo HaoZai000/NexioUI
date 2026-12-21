@@ -2,6 +2,16 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.1.14] - 2026-12-21
+
+### 修复
+
+- **形变快照背景白边与透底**：`Modifier.morphSnapshotBackground` 移除 `sourceBackground` 参数与垫底实色，避免浅色底混进快照抗锯齿轮廓产生白边；轮廓外纵向拉伸带由只填下半部改为覆盖整段可见区，淡出期间不再透出背面背景。`morphSnapshotPainter` 在 `clipBottom ≤ 0` 时跳过整笔绘制。
+
+### 构建
+
+- `:gallery` 的 Morph 示例同步适配移除 `sourceBackground`。
+
 ## [0.1.13] - 2026-12-20
 
 ### 修复

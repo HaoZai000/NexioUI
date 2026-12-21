@@ -529,7 +529,6 @@ private fun MorphPhone(width: Dp, height: Dp) {
                                 } else {
                                     ContinuousRoundedRectangle(tileCorner)
                                 },
-                                sourceBackground = panColor,
                             ),
                     ) {
                         Box(

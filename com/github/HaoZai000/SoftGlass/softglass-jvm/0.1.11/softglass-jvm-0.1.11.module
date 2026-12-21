@@ -1,0 +1,116 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "url": "../../softglass/0.1.11/softglass-0.1.11.module",
+    "group": "com.github.HaoZai000.SoftGlass",
+    "module": "softglass",
+    "version": "0.1.11",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "jvmApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "softglass-jvm-0.1.11.jar",
+          "url": "softglass-jvm-0.1.11.jar",
+          "size": 450234,
+          "sha512": "b7948210e225e3c29112f52efe2302336b415eea82924fd9dcebca3a5880d99b94db5773fb1ef41837f42b3feb591842cf3f3f191848b2597afa6aa4d6e77af9",
+          "sha256": "3a77377c2a1fea4de537ab3da2e022bf2867dc25495b41d59db3ba7c0cac49a3",
+          "sha1": "bdb36e15880906c9b97993b281f0bf0690fd1197",
+          "md5": "9e976b9989e0d6ea9d24c648d5f50e4c"
+        }
+      ]
+    },
+    {
+      "name": "jvmRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.ui",
+          "module": "ui",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "softglass-jvm-0.1.11.jar",
+          "url": "softglass-jvm-0.1.11.jar",
+          "size": 450234,
+          "sha512": "b7948210e225e3c29112f52efe2302336b415eea82924fd9dcebca3a5880d99b94db5773fb1ef41837f42b3feb591842cf3f3f191848b2597afa6aa4d6e77af9",
+          "sha256": "3a77377c2a1fea4de537ab3da2e022bf2867dc25495b41d59db3ba7c0cac49a3",
+          "sha1": "bdb36e15880906c9b97993b281f0bf0690fd1197",
+          "md5": "9e976b9989e0d6ea9d24c648d5f50e4c"
+        }
+      ]
+    },
+    {
+      "name": "jvmSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "files": [
+        {
+          "name": "softglass-jvm-0.1.11-sources.jar",
+          "url": "softglass-jvm-0.1.11-sources.jar",
+          "size": 125198,
+          "sha512": "45395a771446e21ca1823a50fa77752b0377b695e3cca8dc018749f314606362b89d5d477c1cfe988d052ed3d4977312d6582d61451d5ff2d670db10f26f1d57",
+          "sha256": "d895bc1ffc591fe46fcfd844eaa6fc885955f262558ced6809041de3bfcab348",
+          "sha1": "4892803a45b4a8e7a0706e2fba7449f7c170a55a",
+          "md5": "c2f325cc26781c42272b7abc129e809d"
+        }
+      ]
+    }
+  ]
+}

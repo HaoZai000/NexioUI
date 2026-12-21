@@ -100,16 +100,12 @@ fun GraphicsLayer.recordShaped(
 /**
  * 用源卡片快照铺成形变页面的底：外轮廓按 [sourceShape] 贴图，逐帧可见边界仍由
  * 外层 `morphClip` 负责。
- *
- * 快照不可用时画 [background]；淡出期间先铺 [sourceBackground] 再渐显，避免抗锯齿
- * 边缘透出亮底。
  */
 fun Modifier.morphSnapshotBackground(
     morph: MorphTransition,
     snapshot: TransitionLayerSnapshot?,
     background: Color,
     sourceShape: Shape,
-    sourceBackground: Color = background,
 ): Modifier = drawWithCache {
     val drawSource = snapshot?.let { morphSnapshotPainter(it, sourceShape) }
     onDrawBehind {
@@ -117,7 +113,6 @@ fun Modifier.morphSnapshotBackground(
         if (drawSource == null || frame.snapshotAlpha <= 0f) {
             drawRect(background)
         } else {
-            drawRect(sourceBackground)
             drawSource(frame.clipBottom)
             if (frame.snapshotAlpha < 1f) drawRect(background, alpha = 1f - frame.snapshotAlpha)
         }
@@ -125,7 +120,8 @@ fun Modifier.morphSnapshotBackground(
 }
 
 /**
- * 快照贴图 + 下半部轮廓外按底边取样纵向拉伸，铺满页面长高后多出来的区域。
+ * 快照贴图 + 轮廓外按底边取样纵向拉伸，把可见区铺成一块完整的快照层（长高后多出来的
+ * 区域、圆角 / 胶囊上半部轮廓外的缺口都由拉伸带兜住，可见区不透明、不会透出背面）。
  *
  * [shape] 必须与抓取快照时的圆角一致，否则贴图与拉伸带的边界会错开。
  */
@@ -196,16 +192,13 @@ internal fun CacheDrawScope.morphSnapshotPainter(
     }
     return { clipBottom ->
         val bottom = clipBottom.coerceIn(0f, size.height) / factor
-        scale(factor, factor, pivot = Offset.Zero) {
+        if (bottom > 0f) scale(factor, factor, pivot = Offset.Zero) {
             clipRect(right = source.width, bottom = bottom) {
                 clipPath(path) {
                     translate(-source.left, -source.top) { drawSnapshot(snapshot) }
                 }
-                // 只填下半部轮廓之外的区域：圆角从弧线开始，直边从底边开始。
-                if (bottom > mid) clipPath(path, ClipOp.Difference) {
-                    translate(top = mid) {
-                        scale(1f, bottom - mid, pivot = Offset.Zero) { drawLayer(edge) }
-                    }
+                clipPath(path, ClipOp.Difference) {
+                    scale(1f, bottom, pivot = Offset.Zero) { drawLayer(edge) }
                 }
             }
         }

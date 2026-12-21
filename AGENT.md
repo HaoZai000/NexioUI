@@ -1374,3 +1374,7 @@ OverlayDialog(
 - 所有新组件必须写在 `commonMain`；平台差异只允许 `expect/actual`，且 `actual` 放在 `androidMain` / `skikoMain`（`jvmMain`、`iosMain` 继承）。
 - `wasmJs` 目标已开（默认开，`-Pnexioui.wasm=false` 可关）：`wasmJsMain` 也继承 `skikoMain`，所以 JVM / iOS / Web 共用同一份 Skiko 实现；只有 overscroll 这类平台判断需要 `Platform.wasm.kt`。
 - `:gallery` 是 Compose for Web 的组件画廊（wasmJs），由 `.github/workflows/gallery.yml` 发布到 GitHub Pages；画廊里放的是真组件，改完库重新构建即可看到新样子（构建命令 `./gradlew :gallery:wasmJsBrowserDistribution`）。
+- **发版流程（改代码后要发新版时照此执行）**：
+  1. 更新版本与文档：`nexioui/build.gradle.kts` 的 `version`、`CHANGELOG.md` 新增版本段、`README.md` 的状态与坐标；SoftGlass 有改动时同步 `gradle/libs.versions.toml`、`.github/workflows/ci.yml` 的 softglass `ref` 与 README。
+  2. 两仓库分别提交 `chore(release): …`，打与版本号同名的轻量 tag（如 `0.1.14`），`git push origin main` + 推 tag；JitPack 按 tag 自动产出 android / jvm，用 `https://jitpack.io/api/builds/com.github.HaoZai000.NexioUI/<tag>` 确认 `status: ok`。
+  3. iOS 变体（JitPack 编不了）：命令行默认没有 java，先 `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`。把两仓库的 `group` 临时改为 JitPack 坐标（`com.github.HaoZai000.NexioUI` / `com.github.HaoZai000.SoftGlass`），分别 `./gradlew publishToMavenLocal -Dmaven.repo.local=<临时目录> -Psoftglass.wasm=false`（softglass）与 `./gradlew :nexioui:publishToMavenLocal -Dmaven.repo.local=<临时目录> -Pnexioui.wasm=false`，**记得还原 group**（`git checkout --`）。再把临时目录内容推到 NexioUI 仓库的孤儿分支 `maven-repo`（保留该分支根 README 与旧版本目录），公共仓库地址与下游用法见 README「iOS 制品」段。

@@ -6,7 +6,7 @@
 // settings.gradle.kts
 dependencyResolutionManagement {
     repositories {
-        maven("https://raw.githubusercontent.com/HaoZai000/NexioUI/maven-repo") {
+        maven("https://cdn.jsdelivr.net/gh/HaoZai000/NexioUI@maven-repo") {
             content {
                 includeGroup("com.github.HaoZai000.NexioUI")
                 includeGroup("com.github.HaoZai000.SoftGlass")
@@ -15,6 +15,7 @@ dependencyResolutionManagement {
         maven("https://jitpack.io") {
             content { includeGroupByRegex("com\\.github\\.HaoZai000.*") }
         }
+        // 镜像不可用时改回：maven("https://raw.githubusercontent.com/HaoZai000/NexioUI/maven-repo")
         google()
         mavenCentral()
     }

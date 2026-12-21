@@ -238,6 +238,18 @@ iOS 编译依赖 `settings.gradle.kts` 里的复合构建：同级目录存在 `
 
 发布：仓库打 tag 后由 JitPack 构建（`-Pnexioui.ios=false`，只出 Android / JVM），坐标为 `com.github.HaoZai000.NexioUI:nexioui:<tag>`。
 
+iOS 制品：JitPack 不编 Kotlin/Native，`iosArm64` / `iosSimulatorArm64` 变体发布在仓库的 `maven-repo` 分支（坐标与 JitPack 相同，同时带上 SoftGlass 的 iOS 制品）。下游加一个仓库即可，jsDelivr 镜像优先、raw GitHub 兜底：
+
+```kotlin
+maven("https://cdn.jsdelivr.net/gh/HaoZai000/NexioUI@maven-repo") {
+    content {
+        includeGroup("com.github.HaoZai000.NexioUI")
+        includeGroup("com.github.HaoZai000.SoftGlass")
+    }
+}
+// 镜像不可用时改回：maven("https://raw.githubusercontent.com/HaoZai000/NexioUI/maven-repo")
+```
+
 ## 第三方与许可
 
 本项目以 [Apache License 2.0](LICENSE) 开源。部分控件派生自同样使用 Apache-2.0 的 [compose-miuix-ui](https://github.com/miuix-kotlin-multiplatform/miuix)（控件、偏好设置项、overscroll、弹簧与搜索栏）与 AndroidLiquidGlass-kmp（拖拽形变动画）；液态玻璃材质以依赖形式来自 [SoftGlass](https://github.com/HaoZai000/SoftGlass)。另有少量动效参数与视觉表现参考小米 HyperOS 开机引导与 COUI。完整清单见 [NOTICE](NOTICE)，使用或再分发前请一并阅读。

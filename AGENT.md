@@ -1068,12 +1068,13 @@ Box(Modifier.fillMaxSize().drawBehind {
 - 源卡片快照用 `Modifier.layerBackdrop` 录制或宿主截图，不要让目标页实时渲染源卡片；贴底用 §11.2 的 `morphSnapshotBackground`。
 - 形变是「单页」转场，**不是页面栈**；多级页面用 §10.4。
 
-### 11.2 形变快照与镜像背景
+### 11.2 形变快照与实时镜像背景
 
 ```kotlin
-// 1) 录一张：卡片用普通 graphicsLayer，整页用 rememberGraphicsLayer + 手动门控
+// 1) 卡片快照：整页录一遍，按源轮廓裁出卡片并冻结成纹理
 val pageLayer = rememberGraphicsLayer()
-val snapshot = TransitionLayerSnapshot(pageLayer)          // 可传 bounds 只取其中一块
+val cardLayer = rememberGraphicsLayer()
+val snapshot = TransitionLayerSnapshot(cardLayer)          // 可传 bounds 只取其中一块
 snapshot.freezeSource()                                     // 形变开始前光栅化，suspend
 
 // 2) 当形变页的底（外轮廓按形状贴快照，逐帧可见边界交给 morphClip）
@@ -1081,32 +1082,31 @@ Modifier
     .morphClip(morph)
     .morphSnapshotBackground(morph, snapshot, NexioTheme.colorScheme.background, ContinuousCapsule())
 
-// 3) 当转场背景（缩小 + 四周镜像补齐 + 模糊）
-MirroredSnapshotBackdrop(
-    snapshot = snapshot,
-    shrink = { backgroundScale.value },
+// 3) 当转场背景：实时页面缩放 + 四周镜像补齐 + 整屏模糊 + 全屏压暗
+LiveMirroredMorphBackdrop(
+    shrink = { morph.backgroundScale.value },
+    blurRadiusPx = { morph.backgroundBlur.value * density.density },
     backgroundColor = NexioTheme.colorScheme.surface,
-    blurRadiusPx = { backgroundBlur.value * density.density },
-)
-
-// 4) 按比例摆一张快照，不分配、不光栅化
-TransitionLayerImage(snapshot, modifier = Modifier.fillMaxWidth())
+    dimAlpha = { morph.state.value.bgAlpha },
+    sourceIds = setOf(sourceId),
+) { /* 实时一级页 */ }
 ```
 
 - 录制只做一次：`drawWithContent` 里用「请求号 ≠ 已录号」门控，`withFrameNanos` 等一帧确认录完；每帧重录整页会直接掉帧。
-- `freezeSource()` 把活图层换成单张纹理。`drawLayer` 是活引用，每帧重放整页绘制列表，镜像平铺会重放多次；副本还顺带解决「源内容被隐藏后重放内容消失」。
+- `freezeSource()` 把活图层换成单张纹理，形变页底部用 `morphSnapshotBackground` 贴这张卡片快照。
 - `freezeSource()` 走 `toImageBitmap()`，Android 上是硬件位图，**只能上屏绘制**，别再喂软件 canvas。
-- `MirroredSnapshotBackdrop` 的 `shrink` / `blurRadiusPx` 只在绘制期读，不触发组合或布局；没有渲染效果的平台自动跳过模糊、不降采样。
+- `LiveMirroredMorphBackdrop` 直接收实时页面内容：`shrink` / `blurRadiusPx` / `dimAlpha` 只在绘制期读，不触发组合或布局；空闲（缩放 1、模糊 0）时直绘不录层；模糊始终作用整屏并按半分辨率做，没有渲染效果的平台自动跳过模糊、不降采样。压暗由独立全屏层绘制，不跟缩放/模糊耦合。
+- 需要单张快照按比例摆放时仍可用 `TransitionLayerImage(snapshot, modifier = ...)`（不分配、不光栅化）。
 
 ### 11.2.1 并行动画与连续打断
 
-- 多张卡同时形变 / A 退出中 B 展开用 `rememberParallelMorphCoordinator<T>(captureBackdrop, onSessionRemoved)`：`coordinator.open(sourceIds, payload)` 建会话，覆盖层把各自的 `MorphTransition` 通过 `session.attachMorph(morph)` 挂上；退出 / 续开 / 退出完成分别调 `onExitStart(session)` / `onReopen(session)` / `onExitFinished(session)`。背景快照、排除集合交接与 `backdropScale()` / `backdropBlur()` / `otherBackdropScale()` / `otherBackdropBlur()` 聚合全部由协调器管理，别自己拼排除集合或补间。
+- 多张卡同时形变 / A 退出中 B 展开用 `rememberParallelMorphCoordinator<T>(onSessionRemoved)`：`coordinator.open(sourceIds, payload)` 建会话，覆盖层把各自的 `MorphTransition` 通过 `session.attachMorph(morph)` 挂上；退出 / 续开 / 退出完成分别调 `onExitStart(session)` / `onReopen(session)` / `onExitFinished(session)`。背景不再录快照：宿主把实时页面交给 `LiveMirroredMorphBackdrop`，`backdropScale()` / `backdropBlur()` / `backdropDim()` 聚合全部会话，`backdropBlurAbove(session)` / `backdropDimAbove(session)` 取其上会话的模糊与压暗，`otherBackdropScale(session)` 对齐源卡起点；别自己拼排除集合或补间。
 - `rememberMorphTransition` 的 `autoStartSignal` 用于一次性的会话放行信号（如 `{ session.started }`），在协程里收集后直接放行、不触发重组；`Modifier.morphReopenOnCardTap(morph, onMiss = ...)` 处理退出中续开点击；`sourceScale` 默认 1。
-- 卡在另一会话之后的覆盖层用 `HalfResBlurBox(blurRadiusPx = { ... })` 叠共享模糊（半分辨率，半径 0 时不录层）。
+- 卡在另一会话之后的覆盖层用 `MorphOverlayBackdropEffect(blurRadiusPx = { ... }, dimAlpha = { ... })` 叠上面会话的共享模糊与压暗。
 
 ### 11.2.2 绘制期源排除与小工具
 
-- 录制形变背景快照前用 `rememberMorphSourceExclusions()`：`excludeSources(sourceIds)` / `restoreSources()`，源元素挂 `Modifier.morphSourceExclusion(id)`（一个节点对应多个源 id 用 `Modifier.morphSourceExclusions(ids)`）。`IconButton` 可直接传 `morphSourceExclusionId`，只排除按钮本体三层、保留外圈阴影。必须在绘制期之外切换；`LazyColumn` / `Card` 的缓存图层会由库自动失效重录。`:gallery` 的 Morph 示例是两帧捕获参考。
+- 形变期间隐藏源用 `rememberMorphTransition(sourceIds = ...)` 或 `LiveMirroredMorphBackdrop(sourceIds = ...)`：内部按宿主登记到 `LocalMorphSourceExclusions` 的 `MorphSourceExclusions`（多宿主取并集，动画结束或节点销毁时自动恢复）。手动切换用 `rememberMorphSourceExclusions()` 的 `setHiddenSources(owner, ids)` / `clearHiddenSources(owner)`；`excludeSources` / `restoreSources` 仍保留。源元素挂 `Modifier.morphSourceExclusion(id)`（一个节点对应多个源 id 用 `Modifier.morphSourceExclusions(ids)`）。`IconButton` 可直接传 `morphSourceExclusionId`，只排除按钮本体三层、保留外圈阴影。必须在绘制期之外切换；`LazyColumn` / `Card` 的缓存图层会由库自动失效重录。`:gallery` 的 Morph 示例是单帧捕获 + 实时镜像背景的参考。
 - `Float.morphDimAlpha(isDark, lightMax = MORPH_BACKGROUND_DIM_LIGHT)` 按深浅色换算背景压暗 alpha，浅色不要直接用深色峰值 `0.5f`。
 
 ### 11.3 曲线续播
@@ -1352,7 +1352,7 @@ OverlayDialog(
 | `topappbar` | `CollapsibleTopAppBar` / `rememberSharedScrollBehavior` / `Modifier.scrollEdge` / `topBarContentTopPadding` | 三件套 |
 | `topbarmaterial` | `rememberTopBarMaterialState` | 材质随滚动显隐 |
 | `progressiveblurtopbar` | `ProgressiveBlurTopBar` | 全屏内容页 |
-| `motion` | `rememberMorphTransition` / `rememberParallelMorphCoordinator` / `morphClip` / `morphSnapshotBackground` / `MirroredSnapshotBackdrop` / `HalfResBlurBox` / `rememberMorphSourceExclusions` / `resumeOnCurve*` / `arcBend` | 形变、并行协调、源排除、快照背景与曲线 |
+| `motion` | `rememberMorphTransition` / `rememberParallelMorphCoordinator` / `morphClip` / `morphSnapshotBackground` / `LiveMirroredMorphBackdrop` / `MorphOverlayBackdropEffect` / `rememberMorphSourceExclusions` / `resumeOnCurve*` / `arcBend` | 形变、并行协调、实时镜像背景与覆盖层模糊、源排除、快照背景与曲线 |
 | `anim` | `folmeSpring(damping, response)` | 唯一弹簧工厂 |
 | `scrolledge` / `overscroll` / `scrollhaptic` | `Modifier.scrollEdge` / `overScroll*` / `scrollEndHaptic` | 挂滚动容器 |
 | `background` | `BgEffectBackground` / `BgEffectBackgroundWithPreset` / `BgEffectConfig` | `dynamicBackground` 接可见性 |

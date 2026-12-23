@@ -204,7 +204,7 @@ NexioMaterial.level = NexioMaterialLevel.Liquid
 | 弹层与导航 | `overlaydialog` `overlaypopup` `blurbottomsheet` `dropdown` `navigationback` `navstack` | 对话框、弹出菜单、底部弹窗、下拉菜单、预测性返回、页面栈转场（视差 / 黑幕 / 转场期圆角裁剪 / 玻璃采样信号） |
 | 偏好设置 | `arrowpreference` `checkboxpreference` `switchpreference` | 设置页条目 |
 | 进度 | `progressbar` `progressindicator` | 进度条、线性 / 环形 / 无限加载指示器 |
-| 动效与特效 | `anim` `motion` `ripple` `background` `window` `colorpalette` | 弹簧、形变转场与并行动画协调（`ParallelMorphCoordinator`）、绘制期源排除（`MorphSourceExclusions`）、半分辨率模糊（`HalfResBlurBox`）、形变快照与镜像背景（`TransitionLayerSnapshot` / `MirroredSnapshotBackdrop`）、曲线续接（`resumeOnCurve*`）、弧形弯折、水波纹、背景特效、屏幕物理圆角（G2）、取色器 |
+| 动效与特效 | `anim` `motion` `ripple` `background` `window` `colorpalette` | 弹簧、形变转场与并行动画协调（`ParallelMorphCoordinator`）、绘制期源排除（`MorphSourceExclusions`）、实时镜像背景（`LiveMirroredMorphBackdrop`）、覆盖层模糊与压暗（`MorphOverlayBackdropEffect`）、形变快照（`TransitionLayerSnapshot`）、曲线续接（`resumeOnCurve*`）、弧形弯折、水波纹、背景特效、屏幕物理圆角（G2）、取色器 |
 | 图标 | `icon` | 160+ 矢量图标：`NexioIcons.Basic.*` 是 8 个基础集，其余每个名字提供默认与 `Light / Normal / Regular / Medium / Demibold` 五档粗细 |
 
 `couigradientblur`（COUI 两遍可变半径高斯）是内部实现：唯一公开的是方向枚举 `CouiGradientDirection`，`Modifier.drawCouiGradientBackdrop(...)` 是 `internal expect`；模糊带本身由 `ProgressiveBlurTopBar` 消费，业务侧不直接调。

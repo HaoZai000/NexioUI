@@ -9,10 +9,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,11 +23,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -34,8 +33,6 @@ import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -511,7 +508,7 @@ internal class MorphClipShape(
     }
 }
 
-/** 形变控制器：宿主读 [state] / [clipShape] 绘制页面，[close] 播退出、[reopen] 续开。 */
+/** 形变控制器：宿主读 [state] / [clipShape] 绘制页面，[close] 播退出。 */
 class MorphTransition internal constructor(
     val state: State<MorphAnimState>,
     val clipShape: Shape,
@@ -520,65 +517,37 @@ class MorphTransition internal constructor(
     val backgroundScale: State<Float> = mutableStateOf(1f),
     /** 背景模糊进度 0..1，宿主自行乘最大模糊值；拖动中不变。 */
     val backgroundBlur: State<Float> = mutableStateOf(0f),
-    /** 源卡片矩形（px），收起途中「点源卡片」的命中区。 */
-    val cardBounds: Rect,
+    /** 未与其他并行形变聚合前的自身背景进度，供协调器区分「其他会话」用。 */
+    internal val rawBackgroundScale: State<Float> = backgroundScale,
+    internal val rawBackgroundBlur: State<Float> = backgroundBlur,
+    /** 当前层序：越大越靠上，用于 morphPage / 宿主外层的 zIndex 及重新交互后的上层压暗判定。 */
+    val layerOrder: State<Long> = mutableLongStateOf(0L),
+    /** 当前实际使用的源卡缩放：调用方 sourceScale 与其他并行形变背景缩放的合并结果。 */
+    val sourceScale: State<Float> = mutableStateOf(1f),
+    private val boundsProvider: () -> Rect = { Rect.Zero },
     private val onClose: (onBeforeFinish: (() -> Unit)?) -> Unit,
-    private val onReopen: () -> Unit,
+    private val onReopen: () -> Unit = {},
+    private val canReopenProvider: () -> Boolean = { false },
+    private val aboveBackdropBlurProvider: () -> Float = { 0f },
+    private val aboveBackdropDimProvider: () -> Float = { 0f },
 ) {
+    /** 并行协调器等宿主监听反向续开，不需要页面调用方额外转发。 */
+    internal var reopenListener: (() -> Unit)? = null
+
+    /** 源卡片当前矩形（px），收起落点。 */
+    val cardBounds: Rect get() = boundsProvider()
+    /** 当前正处于可被打断反向续开的退出动画中。 */
+    val canReopen: Boolean get() = canReopenProvider()
+    /** 画在自身之上的并行形变模糊进度（绘制期调用）。 */
+    internal fun aboveBackdropBlur(): Float = aboveBackdropBlurProvider()
+    /** 画在自身之上的并行形变压暗 alpha（绘制期调用）。 */
+    internal fun aboveBackdropDim(): Float = aboveBackdropDimProvider()
     fun close(onBeforeFinish: (() -> Unit)? = null) = onClose(onBeforeFinish)
-
-    /** 收起播到一半被点回：中断退出，沿展开曲线从当前位置续开回全屏。 */
-    fun reopen() = onReopen()
-}
-
-/**
- * 收起途中点源卡片 → [MorphTransition.reopen]，退出动画倒着走回去。
- *
- * 只在 [MorphTransition.animating] 时接管（收起与续开段），其余时候完全不参与，
- * 卡片自己的点击和返回手势不受影响；收起期间源卡片被浮层盖住，命中区由此补上。
- *
- * @param onMiss 收起途中点击落在命中区外且未拖动时回调（屏幕坐标）；用于把点击交还给
- *   下方页面里露出的其他形变入口（例如 A 还在退出时点开 B 卡片，两段形变并行）。
- */
-@Composable
-fun Modifier.morphReopenOnCardTap(
-    morph: MorphTransition,
-    /** 覆盖命中区：默认是源卡片矩形。入口不止卡片一处时（例如底部按钮）用它并集。 */
-    hitTest: ((Offset) -> Boolean)? = null,
-    onMiss: ((Offset) -> Unit)? = null,
-): Modifier {
-    // 这里不在组合期读 animating：收起/续开边界会让整个宿主编辑页重组一遍。
-    // 指针协程常驻，事件到达时再判断是否处于形变段；非形变段不消费事件，交还页面本身。
-    val currentMorph = rememberUpdatedState(morph)
-    // 命中区与回调随宿主布局/会话变化，读最新值而不是捕获当帧实例。
-    val hit = rememberUpdatedState(hitTest)
-    val miss = rememberUpdatedState(onMiss)
-    return pointerInput(Unit) {
-        awaitEachGesture {
-            // 在 Initial 阶段（父 → 子）先吃一遍：退出途中页面里的按钮和列表不该再响应。
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            val activeMorph = currentMorph.value
-            if (!activeMorph.animating.value) return@awaitEachGesture
-            val card = activeMorph.cardBounds
-            val onCard = hit.value?.invoke(down.position) ?: card.contains(down.position)
-            var moved = false
-            down.consume()
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                for (change in event.changes) {
-                    if (!moved &&
-                        (change.position - down.position).getDistance() > viewConfiguration.touchSlop
-                    ) {
-                        moved = true
-                    }
-                    change.consume()
-                }
-                if (event.changes.all { it.changedToUpIgnoreConsumed() }) break
-            }
-            if (!moved) {
-                if (onCard) activeMorph.reopen() else miss.value?.invoke(down.position)
-            }
-        }
+    /** 退出动画被源卡点击等打断：从当前位置反向播回全屏，并把层序提到最上。 */
+    fun reopen() {
+        if (!canReopen) return
+        onReopen()
+        reopenListener?.invoke()
     }
 }
 
@@ -591,7 +560,6 @@ fun Modifier.morphReopenOnCardTap(
  * @param startCornerRadiusDp 源卡片圆角（dp）
  * @param onBackStart 开始收起时立即回调（宿主借此藏栏、禁入口）
  * @param onBack 收起动画结束后回调
- * @param onReopen 续开开始时立即回调；宿主据此撤回 [onBackStart] 里做的退出意图
  * @param interceptBack 返回被拦截时调用，返回 true 表示已自行处理
  * @param embedded 内嵌模式（平板右栏）：直接到全屏静态态，不播形变、不拦返回
  * @param autoStart 为 false 时先停在起点，由调用方放行，避免动画首帧空洞
@@ -616,6 +584,7 @@ fun rememberMorphTransition(
     startCornerRadiusDp: Float,
     onBackStart: () -> Unit,
     onBack: () -> Unit,
+    /** 退出动画被反向续开时立即回调（宿主据此撤回退出意图，与 [onBackStart] 对称）。 */
     onReopen: () -> Unit = {},
     interceptBack: () -> Boolean = { false },
     embedded: Boolean = false,
@@ -629,6 +598,8 @@ fun rememberMorphTransition(
     sourceScale: () -> Float = { 1f },
     /** 本次形变的源卡片 id：动画期间只隐藏这些源卡。 */
     sourceIds: Set<Any> = emptySet(),
+    /** 源卡片实时矩形（px，与 [cardLeft] 等同坐标系）；底层页面滚动时用它在绘制期更新起落点。 */
+    sourceBounds: (() -> Rect?)? = null,
 ): MorphTransition {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -659,6 +630,10 @@ fun rememberMorphTransition(
     var closing by remember { mutableStateOf(false) }
     var gestureEdge by remember { mutableIntStateOf(EDGE_NONE) }
     val animatingState = remember { mutableStateOf(false) }
+    // 退出：收起途中被点回时整段取消，否则两条协程会抢同一批 Animatable。
+    var closeJob by remember { mutableStateOf<Job?>(null) }
+    // 续开段标记：重复点击不该把它重启一遍。
+    var reopening by remember { mutableStateOf(false) }
     val followYRawHolder = remember { floatArrayOf(0f) }
     val gestureAnchorHolder = remember { floatArrayOf(0.5f) }
     val gestureClipGapHolder = remember { floatArrayOf(0f) }
@@ -684,6 +659,7 @@ fun rememberMorphTransition(
     val cardWidthState = rememberUpdatedState(cardWidth)
     val cardHeightState = rememberUpdatedState(cardHeight)
     val sourceScaleState = rememberUpdatedState(sourceScale)
+    val sourceBoundsState = rememberUpdatedState(sourceBounds)
     val screenWidthState = rememberUpdatedState(screenWidth)
     val screenHeightState = rememberUpdatedState(screenHeight)
     val embeddedState = rememberUpdatedState(embedded)
@@ -691,18 +667,17 @@ fun rememberMorphTransition(
     val openHoldState = rememberUpdatedState(openHold)
     val exitHoldState = rememberUpdatedState(exitHold)
     val autoStartSignalState = rememberUpdatedState(autoStartSignal)
+    // 并行组会实时算出「其他形变把共享背景缩了多少」，源卡落点/起点必须跟着它走。
+    // 先在 holder 里占位，等 participant 建好后再回填 derived state，避免几何求解读组合期快照。
+    val effectiveSourceScaleHolder = remember { arrayOfNulls<State<Float>>(1) }
+    fun currentSourceScale(): Float =
+        (effectiveSourceScaleHolder[0]?.value ?: sourceScaleState.value()).coerceIn(0.01f, 1f)
 
     // 回弹全屏：新手势接手时取消，免旧协程收尾时清掉新锚点。
     var settleJob by remember { mutableStateOf<Job?>(null) }
 
-    // 退出：收起途中被点回时整段取消，否则两条协程会抢同一批 Animatable。
-    var closeJob by remember { mutableStateOf<Job?>(null) }
-
     // 交接残差收尾：连续交接时取消上一段，免两条协程同时写权重。
     var handoffJob by remember { mutableStateOf<Job?>(null) }
-
-    // 续开段标记：重复点击不该把它重启一遍。
-    var reopening by remember { mutableStateOf(false) }
 
     /**
      * 几何交接残差：换解（收起→续开、续开→手势 / 收起）时，记下上一帧画面的
@@ -871,28 +846,12 @@ fun rememberMorphTransition(
         }
     }
 
-    navigationBackState.handler(
-        enabled = !embedded,
-        onBackCancelled = { settleBack() },
-        onBackCompleted = {
-            when {
-                animatingState.value && !reopening -> Unit
-                currentInterceptBack() -> settleBack()
-                !hasCardBounds -> {
-                    currentOnBackStart()
-                    currentOnBack()
-                }
-                else -> playClose(null)
-            }
-        },
-    )
-
     // 只依赖起手基线和几何，不读逐帧变化的 gestureProgress / scaleProgress。
     val dragCurve by remember {
         derivedStateOf {
             val width = screenWidthState.value
             if (width <= 0f) return@derivedStateOf LinearEasing
-            val f = sourceScaleState.value().coerceIn(0.01f, 1f)
+            val f = currentSourceScale()
             val sourceWidth = cardWidthState.value * f
             val sourceCenterX = width * 0.5f + (cardLeftState.value + cardWidthState.value / 2f - width * 0.5f) * f
             val frozen = morphScale(sourceWidth / width, gestureScaleBase, gestureMidOpenProgress)
@@ -949,7 +908,7 @@ fun rememberMorphTransition(
         }
         gestureActive = true
         val width = screenWidthState.value
-        val f = sourceScaleState.value().coerceIn(0.01f, 1f)
+        val f = currentSourceScale()
         val cardRatio = if (width > 0f) cardWidthState.value * f / width else 0f
         val baseScale = morphScale(cardRatio, gestureScaleBase, gestureMidOpenProgress)
         val drag = if (gestureMidOpen) dragCurve.transform(progress) else progress
@@ -1066,7 +1025,7 @@ fun rememberMorphTransition(
         }
     }
 
-    val backgroundScaleState = remember {
+    val rawBackgroundScaleState = remember {
         derivedStateOf {
             val base = 1f + (MORPH_BACKGROUND_SHRINK - 1f) * backgroundScaleProgress.value
             // 拖动时只往回放一半，松手后自动收回，所以这里叠一个跟手量的偏移
@@ -1074,17 +1033,19 @@ fun rememberMorphTransition(
             (base + lift).coerceAtMost(1f)
         }
     }
-    val backgroundBlurState = remember { derivedStateOf { backgroundBlurProgress.value } }
+    val rawBackgroundBlurState = remember { derivedStateOf { backgroundBlurProgress.value } }
 
-    val animState = remember {
+    val rawAnimState = remember {
         derivedStateOf {
             val width = screenWidthState.value
             val height = screenHeightState.value
-            val f = sourceScaleState.value().coerceIn(0.01f, 1f)
-            val sourceWidth = cardWidthState.value * f
-            val sourceHeight = cardHeightState.value * f
-            val sourceLeft = width * 0.5f + (cardLeftState.value - width * 0.5f) * f
-            val sourceTop = height * 0.5f + (cardTopState.value - height * 0.5f) * f
+            val liveBounds = sourceBoundsState.value?.invoke()
+                ?.takeIf { it.width > 0f && it.height > 0f }
+            val f = currentSourceScale()
+            val sourceWidth = (liveBounds?.width ?: cardWidthState.value) * f
+            val sourceHeight = (liveBounds?.height ?: cardHeightState.value) * f
+            val sourceLeft = width * 0.5f + ((liveBounds?.left ?: cardLeftState.value) - width * 0.5f) * f
+            val sourceTop = height * 0.5f + ((liveBounds?.top ?: cardTopState.value) - height * 0.5f) * f
             val raw = if (sourceWidth > 0f && sourceHeight > 0f && width > 0f) {
                 navigationBackState.backSwipeOffsetY()
             } else {
@@ -1161,6 +1122,57 @@ fun rememberMorphTransition(
         }
     }
 
+    // 同一源排除集合里的形变自动成组：任何两个同时过渡的 morph 无需调用方拿协调器，
+    // 背景缩放/模糊/压暗直接取更展开的一份；更晚开始的形变会自动压暗/模糊它下面的旧覆盖层。
+    val exclusions = LocalMorphSourceExclusions.current
+    val hideOwner = remember { Any() }
+    val participant = remember {
+        MorphParticipant(
+            initialOrder = exclusions.nextParticipantOrder(),
+            isActive = {
+                closing || reopening ||
+                    animProgress.value < 0.999f || scaleProgress.value < 0.999f ||
+                    animTransY.value < 0.999f ||
+                    backgroundScaleProgress.value < 0.999f ||
+                    backgroundBlurProgress.value < 0.999f
+            },
+            rawScale = { rawBackgroundScaleState.value },
+            rawBlur = { rawBackgroundBlurState.value },
+            rawDim = { rawAnimState.value.bgAlpha },
+        )
+    }
+    val effectiveSourceScaleState = remember {
+        derivedStateOf {
+            minOf(
+                sourceScaleState.value().coerceIn(0.01f, 1f),
+                exclusions.otherScale(participant),
+            )
+        }
+    }
+    effectiveSourceScaleHolder[0] = effectiveSourceScaleState
+    val backgroundScaleState = remember {
+        derivedStateOf {
+            val raw = rawBackgroundScaleState.value
+            if (participant.isActive()) exclusions.aggregateScale(participant, raw) else raw
+        }
+    }
+    val backgroundBlurState = remember {
+        derivedStateOf {
+            val raw = rawBackgroundBlurState.value
+            if (participant.isActive()) exclusions.aggregateBlur(participant, raw) else raw
+        }
+    }
+    val animState = remember {
+        derivedStateOf {
+            val raw = rawAnimState.value
+            if (participant.isActive()) {
+                raw.copy(bgAlpha = exclusions.aggregateDim(participant, raw.bgAlpha))
+            } else {
+                raw
+            }
+        }
+    }
+
     val clipShape = remember(screenCornerRadius, startCornerRadiusPx) {
         MorphClipShape(screenCornerRadius, startCornerRadiusPx, animState)
     }
@@ -1171,16 +1183,63 @@ fun rememberMorphTransition(
         animating = animatingState,
         backgroundScale = backgroundScaleState,
         backgroundBlur = backgroundBlurState,
-        cardBounds = Rect(cardLeft, cardTop, cardLeft + cardWidth, cardTop + cardHeight),
+        rawBackgroundScale = rawBackgroundScaleState,
+        rawBackgroundBlur = rawBackgroundBlurState,
+        layerOrder = participant.orderState,
+        sourceScale = effectiveSourceScaleState,
+        boundsProvider = {
+            val live = sourceBoundsState.value?.invoke()
+            if (live != null && live.width > 0f && live.height > 0f) {
+                live
+            } else {
+                Rect(
+                    cardLeftState.value,
+                    cardTopState.value,
+                    cardLeftState.value + cardWidthState.value,
+                    cardTopState.value + cardHeightState.value,
+                )
+            }
+        },
         onClose = { playClose(it) },
-        onReopen = { reopen() },
+        onReopen = {
+            exclusions.promoteParticipant(participant)
+            reopen()
+        },
+        canReopenProvider = { closing && !reopening },
+        // 即使本页自身已落定（isActive=false），新的上层形变开始过渡时也要压暗/模糊本页。
+        aboveBackdropBlurProvider = { exclusions.aboveBlur(participant) },
+        aboveBackdropDimProvider = { exclusions.aboveDim(participant) },
     )
+    // 并行时只有层序最高的覆盖层接管返回；否则先开但还在退出的会话会抢消费，顶层关不掉。
+    navigationBackState.handler(
+        enabled = !embedded && exclusions.isTopParticipant(participant),
+        onBackCancelled = { settleBack() },
+        onBackCompleted = {
+            when {
+                animatingState.value && !reopening -> Unit
+                currentInterceptBack() -> settleBack()
+                !hasCardBounds -> {
+                    currentOnBackStart()
+                    currentOnBack()
+                }
+                else -> playClose(null)
+            }
+        },
+    )
+
     // 形变页存在期间（展开中、停留、收起动画中）源卡始终隐藏，页面销毁时才恢复
-    val exclusions = LocalMorphSourceExclusions.current
-    val hideOwner = remember { Any() }
-    DisposableEffect(exclusions, sourceIds) {
+    DisposableEffect(exclusions, hideOwner, sourceIds) {
         exclusions.setHiddenSources(hideOwner, sourceIds)
-        onDispose { exclusions.clearHiddenSources(hideOwner) }
+        onDispose {
+            exclusions.clearHiddenSources(hideOwner)
+            exclusions.unregisterMorph(hideOwner)
+            exclusions.unregisterParticipant(participant)
+        }
+    }
+    // 库内自动登记：退出动画中点击源卡默认反向续开，并加入自动并行分组。
+    SideEffect {
+        exclusions.registerMorph(hideOwner, sourceIds, transition)
+        exclusions.registerParticipant(participant)
     }
     return transition
 }

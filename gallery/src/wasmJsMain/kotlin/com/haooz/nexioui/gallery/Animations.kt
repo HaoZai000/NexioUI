@@ -384,8 +384,6 @@ private fun MorphPhone(width: Dp, height: Dp) {
                     sourceId = null
                     cardSnapshot = null
                 },
-                // 收起途中点回：宿主撤回退出意图，背景缩放/模糊由 morph 自己接回
-                onReopen = { closing = false },
                 autoStart = started,
                 predictiveBackEnabled = { false },
                 hold = holdCapsule,

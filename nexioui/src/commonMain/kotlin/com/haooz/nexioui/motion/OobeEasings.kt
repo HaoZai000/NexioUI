@@ -12,11 +12,6 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** 二次方缓出。 */
-val OobeQuadraticOutEasing = Easing { fraction ->
-    1f - (1f - fraction) * (1f - fraction)
-}
-
 /** 三次方缓出。 */
 val OobeCubicOutEasing = Easing { fraction ->
     1f - (1f - fraction) * (1f - fraction) * (1f - fraction)

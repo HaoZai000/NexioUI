@@ -27,7 +27,7 @@ class ParallelMorphSession<T> internal constructor(
     var started by mutableStateOf(false)
         internal set
 
-    /** 退出动画进行中：点击落在命中区外可交还宿主穿透到下层入口 */
+    /** 退出动画进行中：共享背景仍按剩余会话聚合，退出结束后移除会话。 */
     var exiting by mutableStateOf(false)
         internal set
 
@@ -38,8 +38,20 @@ class ParallelMorphSession<T> internal constructor(
     var morph by mutableStateOf<MorphTransition?>(null)
         internal set
 
+    /** 该会话被反向续开（源卡点击或同源再次 open）时通知协调器把它提到最上层。 */
+    internal var onReopened: (() -> Unit)? = null
+
     fun attachMorph(morph: MorphTransition) {
-        if (this.morph?.state !== morph.state) this.morph = morph
+        val listener: () -> Unit = {
+            exiting = false
+            onReopened?.invoke()
+        }
+        val previous = this.morph
+        if (previous?.state !== morph.state) this.morph = morph
+        // rememberMorphTransition 每次重组返回新包装；新包装会被登记到源排除集合，
+        // 旧包装仍留在会话上供协调器读状态，两边都要挂上监听。
+        morph.reopenListener = listener
+        if (previous != null && previous !== morph) previous.reopenListener = listener
     }
 }
 
@@ -52,10 +64,9 @@ class ParallelMorphCoordinator<T> internal constructor(
     private val scope: CoroutineScope,
     private val onSessionRemoved: (ParallelMorphSession<T>) -> Unit,
 ) {
-    private val _sessions = mutableStateListOf<ParallelMorphSession<T>>()
-
-    /** 当前所有形变会话（按打开顺序，后打开的画在上层） */
-    val sessions: List<ParallelMorphSession<T>> get() = _sessions
+    /** 当前所有形变会话（按最近交互排序，末尾的会话画在最上层） */
+    val sessions: List<ParallelMorphSession<T>>
+        field = mutableStateListOf<ParallelMorphSession<T>>()
 
     /** 是否还有形变会话。只在 0 ↔ 1 时变化，宿主据此切换实时背景层。 */
     var hasSessions by mutableStateOf(false)
@@ -65,18 +76,42 @@ class ParallelMorphCoordinator<T> internal constructor(
 
     /** 当前有未退出的会话（会挡住下层交互，宿主据此忽略新的打开） */
     val hasBlockingSession: Boolean
-        get() = _sessions.any { !it.exiting }
+        get() = sessions.any { !it.exiting }
 
-    /** 登记一次新形变会话。覆盖层先以起点卡态上屏，一帧后放行展开。 */
+    /**
+     * 登记一次新形变会话。覆盖层先以起点卡态上屏，一帧后放行展开。
+     *
+     * 若同一批源卡上还有正在退出的会话，直接让它从当前位置反向续开并提到会话列表末尾
+     * （重新成为最上层），而不是叠出第二个会话；其他源卡的新会话正常并行创建并位于最上层。
+     */
     fun open(sourceIds: Set<Any>, payload: T): ParallelMorphSession<T> {
+        val revivable = sessions.lastOrNull { session ->
+            session.exiting && session.morph?.canReopen == true &&
+                session.sourceIds.any { it in sourceIds }
+        }
+        if (revivable != null) {
+            promoteSession(revivable)
+            revivable.exiting = false
+            revivable.morph?.reopen()
+            return revivable
+        }
         val session = ParallelMorphSession(id = nextId++, sourceIds = sourceIds, payload = payload)
-        _sessions.add(session)
+        session.onReopened = { promoteSession(session) }
+        sessions.add(session)
         if (!hasSessions) hasSessions = true
         scope.launch {
             withFrameNanos { }
-            if (_sessions.any { it === session }) session.started = true
+            if (sessions.any { it === session }) session.started = true
         }
         return session
+    }
+
+    /** 把会话移到列表末尾：组合顺序与共享层序同步提升，后绘制、命中优先。 */
+    internal fun promoteSession(session: ParallelMorphSession<T>) {
+        val index = sessions.indexOf(session)
+        if (index < 0 || index == sessions.lastIndex) return
+        sessions.removeAt(index)
+        sessions.add(session)
     }
 
     /** 覆盖层开始退出动画。 */
@@ -85,27 +120,18 @@ class ParallelMorphCoordinator<T> internal constructor(
         session.exiting = true
     }
 
-    /** 退出途中点回源卡、动画由收转开：撤回退出意图。 */
-    fun onReopen(session: ParallelMorphSession<T>) {
-        if (!session.exiting) return
-        session.exiting = false
-    }
-
     /** 退出动画播完：直接移除覆盖层，共享背景由剩余会话或实时页面接管。 */
     fun onExitFinished(session: ParallelMorphSession<T>) {
-        if (!_sessions.remove(session)) return
+        if (!sessions.remove(session)) return
         onSessionRemoved(session)
-        if (_sessions.isEmpty()) hasSessions = false
+        if (sessions.isEmpty()) hasSessions = false
     }
-
-    /** 当前所有会话占用的源卡片 id：形变期间只隐藏这些源卡。 */
-    fun activeSourceIds(): Set<Any> = _sessions.flatMapTo(mutableSetOf()) { it.sourceIds }
 
     /** 所有会话里更展开的背景缩放（1 为原始页面，越小进度越高）。绘制期读取不触发重组。 */
     fun backdropScale(): Float {
         var scale = 1f
-        for (i in _sessions.indices) {
-            val candidate = _sessions[i].morph?.backgroundScale?.value ?: continue
+        for (i in sessions.indices) {
+            val candidate = sessions[i].morph?.backgroundScale?.value ?: continue
             if (candidate < scale) scale = candidate
         }
         return scale
@@ -114,8 +140,8 @@ class ParallelMorphCoordinator<T> internal constructor(
     /** 所有会话里更高的背景模糊进度（0..1，宿主自行乘最大模糊半径）。绘制期读取不触发重组。 */
     fun backdropBlur(): Float {
         var blur = 0f
-        for (i in _sessions.indices) {
-            val candidate = _sessions[i].morph?.backgroundBlur?.value ?: continue
+        for (i in sessions.indices) {
+            val candidate = sessions[i].morph?.backgroundBlur?.value ?: continue
             if (candidate > blur) blur = candidate
         }
         return blur
@@ -124,34 +150,20 @@ class ParallelMorphCoordinator<T> internal constructor(
     /** 所有会话里更高的背景压暗透明度（0..1）；绘制期读取不触发重组。 */
     fun backdropDim(): Float {
         var dim = 0f
-        for (i in _sessions.indices) {
-            val candidate = _sessions[i].morph?.state?.value?.bgAlpha ?: continue
+        for (i in sessions.indices) {
+            val candidate = sessions[i].morph?.state?.value?.bgAlpha ?: continue
             if (candidate > dim) dim = candidate
         }
         return dim
     }
 
-    /** 旧覆盖层用的模糊进度：只要还有上层会话，就与背景实时读取同一份汇总值。 */
-    fun backdropBlurAbove(session: ParallelMorphSession<T>): Float {
-        val index = _sessions.indexOf(session)
-        if (index < 0 || index >= _sessions.lastIndex) return 0f
-        return backdropBlur()
-    }
-
-    /** 旧覆盖层用的压暗进度：只要还有上层会话，就与背景实时读取同一份汇总值。 */
-    fun backdropDimAbove(session: ParallelMorphSession<T>): Float {
-        val index = _sessions.indexOf(session)
-        if (index < 0 || index >= _sessions.lastIndex) return 0f
-        return backdropDim()
-    }
-
     /** 除 [session] 外其他会话里更展开的背景缩放；用于该会话覆盖层源卡落点/起点对齐共享背景。 */
     fun otherBackdropScale(session: ParallelMorphSession<T>): Float {
         var scale = 1f
-        for (i in _sessions.indices) {
-            val other = _sessions[i]
+        for (i in sessions.indices) {
+            val other = sessions[i]
             if (other === session) continue
-            val candidate = other.morph?.backgroundScale?.value ?: continue
+            val candidate = other.morph?.rawBackgroundScale?.value ?: continue
             if (candidate < scale) scale = candidate
         }
         return scale

@@ -73,8 +73,7 @@ private const val LIVE_ICON_BUTTON_GLASS_KEY = "NexioSoftGlassLiveIconButton"
  * @param enabled 是否可点击。
  * @param fill 玻璃填充策略。
  * @param tone 玻璃方向光基调。
- * @param morphSourceExclusionId 非空时把按钮本体（玻璃/高光/图标，不含外圈阴影）标记为该 id 的形变源：
- *   拍背景快照期间整笔跳过，外圈阴影保留，退出末帧不会阴影突现。
+ * @param morphSourceExclusionId 非空时把整个按钮（含外圈阴影）标记为该 id 的形变源，形变期间整笔跳过。
  */
 @Composable
 fun IconButton(
@@ -141,8 +140,7 @@ fun IconButton(
  * @param contentDescription 无障碍描述；挂在内容槽上，[content] 内部的图标不必重复设置。
  * @param contentAlpha 按钮本体（玻璃/高光/图标）透明度；不影响外圈阴影
  * @param pressFrozen 为 true 时把按压放大/高光/位移冻结为静止态（绘制期读取），供 morph 截图拍静止按钮。
- * @param morphSourceExclusionId 非空时把按钮本体（玻璃/高光/图标，不含外圈阴影）标记为该 id 的形变源：
- *   拍背景快照期间整笔跳过，外圈阴影保留，退出末帧不会阴影突现。
+ * @param morphSourceExclusionId 非空时把整个按钮（含外圈阴影）标记为该 id 的形变源，形变期间整笔跳过。
  */
 @Composable
 fun IconButton(
@@ -187,7 +185,7 @@ fun IconButton(
     }
     val shadowColor = if (isLightTheme) Color(0x12000000) else Color(0x20000000)
     val interactionSource = remember { MutableInteractionSource() }
-    // 形变源排除只盖按钮本体三层：外圈阴影仍由外层 drawBehind 照常绘制
+    // 形变源排除盖整个按钮：本体和阴影一起隐藏，阴影由形变浮层自己跟随移动
     val exclusionModifier = morphSourceExclusionId
         ?.let { morphSourceExclusion(it) }
         ?: Modifier
@@ -225,6 +223,7 @@ fun IconButton(
     ProvideGlassPressLight(interactiveHighlight) {
         Box(
             modifier = modifier
+                .then(exclusionModifier)
                 .wrapContentSize()
                 .size(buttonHeight)
 
@@ -257,7 +256,6 @@ fun IconButton(
             Box(
                 modifier = Modifier
                     .size(buttonHeight)
-                    .then(exclusionModifier)
                     .drawBackdrop(
                         backdrop = backdrop,
                         shadow = null,
@@ -277,7 +275,6 @@ fun IconButton(
                 modifier = Modifier
                     .size(buttonHeight)
                     .clip(ContinuousCapsule())
-                    .then(exclusionModifier)
                     .graphicsLayer { alpha = contentAlpha }
                     .then(interactiveHighlight.modifier)
                     .then(if (enabled) interactiveHighlight.gestureModifier else Modifier)
@@ -305,7 +302,6 @@ fun IconButton(
             )
             Box(
                 modifier = Modifier
-                    .then(exclusionModifier)
                     .graphicsLayer { alpha = contentAlpha }
                     .zIndex(2f),
                 contentAlignment = Alignment.Center,

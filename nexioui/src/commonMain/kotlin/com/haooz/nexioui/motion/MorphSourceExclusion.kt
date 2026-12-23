@@ -18,12 +18,14 @@ import androidx.compose.ui.platform.InspectorInfo
 @Stable
 class MorphSourceExclusions {
     private var excluded: Set<Any> = emptySet()
+    private val hiddenOwners = mutableMapOf<Any, Set<Any>>()
+    private var hiddenIds: Set<Any> = emptySet()
 
     /** 登记过的排除节点：集合变化时只失效排除状态真正变化的节点。 */
     private val nodes = mutableSetOf<MorphSourceExclusionNode>()
 
     /** 这一遍绘制里 [id] 是否应跳过；只应在绘制期读（[morphSourceExclusion] 内部会读）。 */
-    fun isExcluded(id: Any): Boolean = id in excluded
+    fun isExcluded(id: Any): Boolean = id in excluded || id in hiddenIds
 
     internal fun register(node: MorphSourceExclusionNode) {
         nodes.add(node)
@@ -43,6 +45,31 @@ class MorphSourceExclusions {
         for (node in nodes) {
             if ((node.id in previous) != (node.id in current)) node.invalidateDraw()
         }
+    }
+
+    /**
+     * 按宿主（例如一个 LiveMirroredMorphBackdrop）登记形变期间要隐藏的源 id；
+     * 多个宿主并行时取并集，只隐藏真正参与形变的源卡。
+     */
+    fun setHiddenSources(owner: Any, ids: Set<Any>) {
+        if (ids.isEmpty()) {
+            clearHiddenSources(owner)
+            return
+        }
+        if (hiddenOwners[owner] == ids) return
+        hiddenOwners[owner] = ids
+        val previous = hiddenIds
+        val current = hiddenOwners.values.flatten().toSet()
+        hiddenIds = current
+        invalidateChanged(previous, current)
+    }
+
+    fun clearHiddenSources(owner: Any) {
+        if (hiddenOwners.remove(owner) == null) return
+        val previous = hiddenIds
+        val current = hiddenOwners.values.flatten().toSet()
+        hiddenIds = current
+        invalidateChanged(previous, current)
     }
 
     /**

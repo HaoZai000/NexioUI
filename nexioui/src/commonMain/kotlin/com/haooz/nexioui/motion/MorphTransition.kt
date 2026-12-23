@@ -7,6 +7,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -626,6 +627,8 @@ fun rememberMorphTransition(
     openHold: Float = HoldOpenDefault,
     exitHold: Float = HoldExitDefault,
     sourceScale: () -> Float = { 1f },
+    /** 本次形变的源卡片 id：动画期间只隐藏这些源卡。 */
+    sourceIds: Set<Any> = emptySet(),
 ): MorphTransition {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -970,6 +973,9 @@ fun rememberMorphTransition(
         currentOnReopen()
         val remainMillis = resumeOnCurve(animProgress.value, openMillis, OpenEase).first
         settleJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            gestureProgress.stop()
+            gestureProgress.snapTo(0f)
+            gestureEdge = EDGE_NONE
             startHandoff(remainMillis, OpenEase)
             foldBackgroundFollow()
             gestureMidOpen = false
@@ -977,9 +983,6 @@ fun rememberMorphTransition(
             closing = false
             closeFromGesture = false
             coroutineScope {
-                if (gestureProgress.value > 0f) {
-                    launch { gestureProgress.animateTo(0f, tween(releaseMillis)) }
-                }
                 launch {
                     animProgress.animateTo(1f, resumeTween(animProgress.value, openMillis, OpenEase))
                 }
@@ -1162,7 +1165,7 @@ fun rememberMorphTransition(
         MorphClipShape(screenCornerRadius, startCornerRadiusPx, animState)
     }
 
-    return MorphTransition(
+    val transition = MorphTransition(
         state = animState,
         clipShape = clipShape,
         animating = animatingState,
@@ -1172,6 +1175,14 @@ fun rememberMorphTransition(
         onClose = { playClose(it) },
         onReopen = { reopen() },
     )
+    // 形变页存在期间（展开中、停留、收起动画中）源卡始终隐藏，页面销毁时才恢复
+    val exclusions = LocalMorphSourceExclusions.current
+    val hideOwner = remember { Any() }
+    DisposableEffect(exclusions, sourceIds) {
+        exclusions.setHiddenSources(hideOwner, sourceIds)
+        onDispose { exclusions.clearHiddenSources(hideOwner) }
+    }
+    return transition
 }
 
 /** 按当前形变状态裁剪页面内容，必须在绘制阶段调用。 */

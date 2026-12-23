@@ -4,9 +4,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
@@ -16,35 +20,68 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import com.haooz.softglass.platform.isRenderEffectSupported
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
- * 用整页快照充当转场期间的下层背景：按 [shrink] 居中缩小，四周露出部分用快照镜像
- * 补齐（3×3 平铺、四角双向翻转），因此不会露出下面的实时页面。
- *
- * 缩放、模糊都作用在快照而非实时页面，被形变/转场推走的页面无需重绘。
- * [shrink] / [blurRadiusPx] 只在绘制阶段读取，不触发组合或布局。
- *
- * @param shrink 1 表示原尺寸，0.9 表示缩到九成；四周由镜像填充。
- * @param blurRadiusPx 模糊半径（px），0 表示不模糊。
- * @param backgroundColor 镜像也补不满时的兜底色（一般给主题 surface）。
+ * 实时版「镜像背景」：把 [content] 实时录进 GraphicsLayer，按 [shrink] 居中缩小，
+ * 四周露出部分用同一份实时内容的镜像补齐（3×3 平铺、四角双向翻转）。
  */
 @Composable
-fun MirroredSnapshotBackdrop(
-    snapshot: TransitionLayerSnapshot,
+fun LiveMirroredMorphBackdrop(
     shrink: () -> Float,
+    blurRadiusPx: () -> Float,
     modifier: Modifier = Modifier,
     backgroundColor: Color = Color.Black,
-    blurRadiusPx: () -> Float = { 0f },
+    /** 全屏压暗透明度（0..1）：绘制期读取，不缩放、不参与模糊。 */
+    dimAlpha: () -> Float = { 0f },
+    dimColor: Color = Color.Black,
+    /** 本次形变的源卡片 id：只隐藏这些源卡，多个动画并行时取并集。 */
+    sourceIds: Set<Any> = emptySet(),
+    /** 源卡隐藏条件，默认按背景缩放/模糊是否激活判断。 */
+    hideSources: () -> Boolean = { shrink() < 1f || blurRadiusPx() > 0f },
+    content: @Composable () -> Unit,
 ) {
     val effectSupported = remember { isRenderEffectSupported() }
-    // 源区域只算一次，绘制阶段不再分配
-    val source = remember(snapshot) { snapshot.sourceBounds }
-    // 整屏模糊与 3×3 平铺都是按像素填充的操作：离屏缓冲边长减半后 GPU 成本约降到 1/4，
-    // 模糊本身会掩盖降采样差异。没有渲染效果时不需要模糊，也不降采样。
+    // 与镜像背景同口径：模糊在离屏缓冲上按半分辨率做，GPU 成本约降到 1/4
     val resolution = if (effectSupported) 0.5f else 1f
+    val liveLayer = rememberGraphicsLayer()
+    // 形变期间只隐藏参与本次形变的源卡片
+    val exclusions = LocalMorphSourceExclusions.current
+    val hideOwner = remember { Any() }
+    LaunchedEffect(exclusions, sourceIds) {
+        snapshotFlow { hideSources() }
+            .distinctUntilChanged()
+            .collect { active ->
+                if (active) exclusions.setHiddenSources(hideOwner, sourceIds)
+                else exclusions.clearHiddenSources(hideOwner)
+            }
+    }
+    DisposableEffect(exclusions, sourceIds) {
+        onDispose { exclusions.clearHiddenSources(hideOwner) }
+    }
 
     Box(modifier.fillMaxSize().clipToBounds()) {
+        // 实时内容：形变中只录进 liveLayer、不直接画；空闲时直接画
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    val factor = shrink()
+                    val radius = blurRadiusPx()
+                    if (factor >= 0.999f && radius <= 0.01f) {
+                        drawContent()
+                    } else {
+                        liveLayer.record { this@drawWithContent.drawContent() }
+                    }
+                },
+        ) {
+            content()
+        }
+
+        // 整屏模糊 + 3×3 镜像平铺：只读进度，不触发组合/布局
         Canvas(
             modifier = Modifier
                 .fillMaxSize(resolution)
@@ -59,19 +96,22 @@ fun MirroredSnapshotBackdrop(
                     } else {
                         null
                     }
-                }
+                },
         ) {
-            drawRect(backgroundColor)
-            if (source.width <= 0f || source.height <= 0f) return@Canvas
-
             val factor = shrink().coerceIn(0f, 1f)
+            val radius = blurRadiusPx()
+            if (factor >= 0.999f && radius <= 0.01f) return@Canvas
+
+            drawRect(backgroundColor)
+            val source = liveLayer.size
+            if (source.width <= 0 || source.height <= 0) return@Canvas
+
             val width = size.width * factor
             val height = size.height * factor
             val left = (size.width - width) * 0.5f
             val top = (size.height - height) * 0.5f
             val right = left + width
             val bottom = top + height
-            // 图层像素 → 容器像素的基准比例
             val baseX = size.width / source.width
             val baseY = size.height / source.height
 
@@ -109,12 +149,18 @@ fun MirroredSnapshotBackdrop(
                     clipRect(clipLeft, clipTop, clipRight, clipBottom) {
                         translate(destX, destY) {
                             scale(scaleX, scaleY, pivot = Offset.Zero) {
-                                translate(-source.left, -source.top) { drawSnapshot(snapshot) }
+                                drawLayer(liveLayer)
                             }
                         }
                     }
                 }
             }
+        }
+
+        // 压暗：始终全屏、独立于缩放/模糊层，只在绘制期读进度
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val alpha = dimAlpha()
+            if (alpha > 0.001f) drawRect(dimColor.copy(alpha = alpha.coerceIn(0f, 1f)))
         }
     }
 }

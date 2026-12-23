@@ -1124,52 +1124,24 @@ fun rememberMorphTransition(
 
     // 同一排除集合内的形变自动并行：背景聚合，后开始的层压暗并模糊下层。
     val hideOwner = remember { Any() }
-    val participant = remember {
-        MorphParticipant(
-            initialOrder = exclusions.nextParticipantOrder(),
-            isActive = {
-                closing || reopening ||
-                    animProgress.value < 0.999f || scaleProgress.value < 0.999f ||
-                    animTransY.value < 0.999f ||
-                    backgroundScaleProgress.value < 0.999f ||
-                    backgroundBlurProgress.value < 0.999f
-            },
-            rawScale = { rawBackgroundScaleState.value },
-            rawBlur = { rawBackgroundBlurState.value },
-            rawDim = { rawAnimState.value.bgAlpha },
-        )
-    }
-    val effectiveSourceScaleState = remember {
-        derivedStateOf {
-            minOf(
-                sourceScaleState.value().coerceIn(0.01f, 1f),
-                exclusions.otherScale(participant),
-            )
-        }
-    }
-    effectiveSourceScaleHolder[0] = effectiveSourceScaleState
-    val backgroundScaleState = remember {
-        derivedStateOf {
-            val raw = rawBackgroundScaleState.value
-            if (participant.isActive()) exclusions.aggregateScale(participant, raw) else raw
-        }
-    }
-    val backgroundBlurState = remember {
-        derivedStateOf {
-            val raw = rawBackgroundBlurState.value
-            if (participant.isActive()) exclusions.aggregateBlur(participant, raw) else raw
-        }
-    }
-    val animState = remember {
-        derivedStateOf {
-            val raw = rawAnimState.value
-            if (participant.isActive()) {
-                raw.copy(bgAlpha = exclusions.aggregateDim(participant, raw.bgAlpha))
-            } else {
-                raw
-            }
-        }
-    }
+    val participation = rememberMorphParticipation(
+        exclusions = exclusions,
+        isActive = {
+            closing || reopening ||
+                animProgress.value < 0.999f || scaleProgress.value < 0.999f ||
+                animTransY.value < 0.999f ||
+                backgroundScaleProgress.value < 0.999f ||
+                backgroundBlurProgress.value < 0.999f
+        },
+        rawScale = { rawBackgroundScaleState.value },
+        rawBlur = { rawBackgroundBlurState.value },
+        rawDim = { rawAnimState.value.bgAlpha },
+        rawState = rawAnimState,
+        baseSourceScale = { sourceScaleState.value() },
+    )
+    val participant = participation.participant
+    val animState = participation.state
+    effectiveSourceScaleHolder[0] = participation.sourceScale
 
     val clipShape = remember(screenCornerRadius, startCornerRadiusPx) {
         MorphClipShape(screenCornerRadius, startCornerRadiusPx, animState)
@@ -1179,12 +1151,12 @@ fun rememberMorphTransition(
         state = animState,
         clipShape = clipShape,
         animating = animatingState,
-        backgroundScale = backgroundScaleState,
-        backgroundBlur = backgroundBlurState,
+        backgroundScale = participation.backgroundScale,
+        backgroundBlur = participation.backgroundBlur,
         rawBackgroundScale = rawBackgroundScaleState,
         rawBackgroundBlur = rawBackgroundBlurState,
         layerOrder = participant.orderState,
-        sourceScale = effectiveSourceScaleState,
+        sourceScale = participation.sourceScale,
         boundsProvider = {
             resolveSourceBounds() ?: fallbackCardRect()
         },
@@ -1230,6 +1202,72 @@ fun rememberMorphTransition(
         exclusions.registerParticipant(participant)
     }
     return transition
+}
+
+/** 形变与并行组的聚合结果。 */
+internal class MorphParticipation internal constructor(
+    val participant: MorphParticipant,
+    val sourceScale: State<Float>,
+    val backgroundScale: State<Float>,
+    val backgroundBlur: State<Float>,
+    val state: State<MorphAnimState>,
+)
+
+/** 创建参与者，并按同组其他形变聚合背景与源缩放。 */
+@Composable
+internal fun rememberMorphParticipation(
+    exclusions: MorphSourceExclusions,
+    isActive: () -> Boolean,
+    rawScale: () -> Float,
+    rawBlur: () -> Float,
+    rawDim: () -> Float,
+    rawState: State<MorphAnimState>,
+    baseSourceScale: () -> Float,
+    contributesWhenInactive: Boolean = false,
+): MorphParticipation {
+    val participant = remember {
+        MorphParticipant(
+            initialOrder = exclusions.nextParticipantOrder(),
+            isActive = isActive,
+            rawScale = rawScale,
+            rawBlur = rawBlur,
+            rawDim = rawDim,
+            contributesWhenInactive = contributesWhenInactive,
+        )
+    }
+    val sourceScale = remember {
+        derivedStateOf {
+            minOf(
+                baseSourceScale().coerceIn(0.01f, 1f),
+                exclusions.otherScale(participant),
+            )
+        }
+    }
+    val backgroundScale = remember {
+        derivedStateOf {
+            val raw = rawScale()
+            if (participant.isActive()) exclusions.aggregateScale(participant, raw) else raw
+        }
+    }
+    val backgroundBlur = remember {
+        derivedStateOf {
+            val raw = rawBlur()
+            if (participant.isActive()) exclusions.aggregateBlur(participant, raw) else raw
+        }
+    }
+    val state = remember {
+        derivedStateOf {
+            val raw = rawState.value
+            if (participant.isActive()) {
+                raw.copy(bgAlpha = exclusions.aggregateDim(participant, rawDim()))
+            } else {
+                raw
+            }
+        }
+    }
+    return remember(participant, sourceScale, backgroundScale, backgroundBlur, state) {
+        MorphParticipation(participant, sourceScale, backgroundScale, backgroundBlur, state)
+    }
 }
 
 /** 按当前形变状态裁剪页面内容，需在绘制阶段调用。 */

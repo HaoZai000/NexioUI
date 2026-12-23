@@ -111,48 +111,20 @@ fun rememberDrivenMorphTransition(
     }
 
     val hideOwner = remember { Any() }
-    val participant = remember {
-        MorphParticipant(
-            initialOrder = exclusions.nextParticipantOrder(),
-            isActive = {
-                currentClosing() || currentProgress() < 0.999f
-            },
-            rawScale = { rawBackgroundScaleState.value },
-            rawBlur = { rawBackgroundBlurState.value },
-            rawDim = { rawBackgroundDimState.value },
-            contributesWhenInactive = true,
-        )
-    }
-    val parallelSourceScaleState = remember {
-        derivedStateOf {
-            minOf(
-                currentSourceScale().coerceIn(0.01f, 1f),
-                exclusions.otherScale(participant),
-            )
-        }
-    }
-    val backgroundScaleState = remember {
-        derivedStateOf {
-            val raw = rawBackgroundScaleState.value
-            if (participant.isActive()) exclusions.aggregateScale(participant, raw) else raw
-        }
-    }
-    val backgroundBlurState = remember {
-        derivedStateOf {
-            val raw = rawBackgroundBlurState.value
-            if (participant.isActive()) exclusions.aggregateBlur(participant, raw) else raw
-        }
-    }
-    val animState = remember {
-        derivedStateOf {
-            val raw = rawAnimState.value
-            if (participant.isActive()) {
-                raw.copy(bgAlpha = exclusions.aggregateDim(participant, rawBackgroundDimState.value))
-            } else {
-                raw
-            }
-        }
-    }
+    val participation = rememberMorphParticipation(
+        exclusions = exclusions,
+        isActive = {
+            currentClosing() || currentProgress() < 0.999f
+        },
+        rawScale = { rawBackgroundScaleState.value },
+        rawBlur = { rawBackgroundBlurState.value },
+        rawDim = { rawBackgroundDimState.value },
+        rawState = rawAnimState,
+        baseSourceScale = { currentSourceScale() },
+        contributesWhenInactive = true,
+    )
+    val participant = participation.participant
+    val animState = participation.state
     val clipShape = remember(screenCornerRadius, startCornerRadiusPx) {
         MorphClipShape(screenCornerRadius, startCornerRadiusPx, animState)
     }
@@ -160,12 +132,12 @@ fun rememberDrivenMorphTransition(
         state = animState,
         clipShape = clipShape,
         animating = remember { derivedStateOf { currentClosing() } },
-        backgroundScale = backgroundScaleState,
-        backgroundBlur = backgroundBlurState,
+        backgroundScale = participation.backgroundScale,
+        backgroundBlur = participation.backgroundBlur,
         rawBackgroundScale = rawBackgroundScaleState,
         rawBackgroundBlur = rawBackgroundBlurState,
         layerOrder = participant.orderState,
-        sourceScale = parallelSourceScaleState,
+        sourceScale = participation.sourceScale,
         boundsProvider = {
             resolveSourceBounds() ?: fallbackSourceRect()
         },

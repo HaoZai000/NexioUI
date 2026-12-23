@@ -38,17 +38,14 @@ data class MorphSourceKey(
 internal fun Any.toMorphSourceKey(): MorphSourceKey =
     this as? MorphSourceKey ?: MorphSourceKey(this)
 
-private fun sourceKeyMatches(entry: Any, key: MorphSourceKey): Boolean {
-    val target = entry.toMorphSourceKey()
-    return if (target.scope != null) target == key else target.id == key.id
-}
+private fun MorphSourceKey.matches(key: MorphSourceKey): Boolean =
+    if (scope != null) this == key else id == key.id
 
-private fun sourceEntryMatches(entries: Set<Any>, key: MorphSourceKey): Boolean {
-    for (entry in entries) {
-        if (sourceKeyMatches(entry, key)) return true
-    }
-    return false
-}
+private fun Set<MorphSourceKey>.matches(key: MorphSourceKey): Boolean =
+    any { it.matches(key) }
+
+private fun Set<Any>.toMorphSourceKeys(): Set<MorphSourceKey> =
+    mapTo(HashSet(size)) { it.toMorphSourceKey() }
 
 /**
  * 源节点的实时几何。
@@ -189,15 +186,15 @@ private class MorphSourceTrackingNode(
 /** 形变源节点、实时几何与自动并行状态的共享注册表。 */
 @Stable
 class MorphSourceExclusions {
-    private var excluded: Set<Any> = emptySet()
-    private val hiddenOwners = mutableMapOf<Any, Set<Any>>()
-    private var hiddenIds: Set<Any> = emptySet()
+    private var excluded: Set<MorphSourceKey> = emptySet()
+    private val hiddenOwners = mutableMapOf<Any, Set<MorphSourceKey>>()
+    private var hiddenIds: Set<MorphSourceKey> = emptySet()
 
     /** 已登记的排除节点。 */
     private val nodes = mutableSetOf<MorphSourceExclusionNode>()
 
     /** 源标识到可续开形变的映射。 */
-    private val morphs = mutableMapOf<Any, Pair<Set<Any>, MorphTransition>>()
+    private val morphs = mutableMapOf<Any, Pair<Set<MorphSourceKey>, MorphTransition>>()
 
     /** 源标识到实时几何注册的映射，同一源可有多个并存实例。 */
     private val sources = mutableMapOf<MorphSourceKey, MutableList<MorphSourceRegistration>>()
@@ -212,7 +209,7 @@ class MorphSourceExclusions {
     /** 当前绘制是否跳过该源。 */
     fun isExcluded(id: Any): Boolean {
         val key = id.toMorphSourceKey()
-        return sourceEntryMatches(excluded, key) || sourceEntryMatches(hiddenIds, key)
+        return excluded.matches(key) || hiddenIds.matches(key)
     }
 
     internal fun register(node: MorphSourceExclusionNode) {
@@ -307,10 +304,10 @@ class MorphSourceExclusions {
     }
 
     /** 仅失效排除状态发生变化的节点，避免无关缓存图层重录。 */
-    private fun invalidateChanged(previous: Set<Any>, current: Set<Any>) {
+    private fun invalidateChanged(previous: Set<MorphSourceKey>, current: Set<MorphSourceKey>) {
         for (node in nodes) {
             val key = node.key
-            if (sourceEntryMatches(previous, key) != sourceEntryMatches(current, key)) {
+            if (previous.matches(key) != current.matches(key)) {
                 node.invalidateDraw()
             }
         }
@@ -322,8 +319,9 @@ class MorphSourceExclusions {
             clearHiddenSources(owner)
             return
         }
-        if (hiddenOwners[owner] == ids) return
-        hiddenOwners[owner] = ids
+        val keys = ids.toMorphSourceKeys()
+        if (hiddenOwners[owner] == keys) return
+        hiddenOwners[owner] = keys
         val previous = hiddenIds
         val current = hiddenOwners.values.flatten().toSet()
         hiddenIds = current
@@ -341,11 +339,12 @@ class MorphSourceExclusions {
 
     /** 登记可被源节点点击续开的形变。 */
     fun registerMorph(owner: Any, ids: Set<Any>, morph: MorphTransition) {
-        if (ids.isEmpty()) {
+        val keys = ids.toMorphSourceKeys()
+        if (keys.isEmpty()) {
             morphs.remove(owner)
             return
         }
-        morphs[owner] = ids to morph
+        morphs[owner] = keys to morph
     }
 
     /** 解除可续开形变登记。 */
@@ -453,8 +452,8 @@ class MorphSourceExclusions {
     internal fun findReopenable(id: Any): MorphTransition? {
         val key = id.toMorphSourceKey()
         var found: MorphTransition? = null
-        for ([ids, morph] in morphs.values) {
-            if (sourceEntryMatches(ids, key) && morph.canReopen &&
+        for ((ids, morph) in morphs.values) {
+            if (ids.matches(key) && morph.canReopen &&
                 (found == null || morph.layerOrder.value > found.layerOrder.value)
             ) {
                 found = morph
@@ -465,10 +464,11 @@ class MorphSourceExclusions {
 
     /** 设置快照排除的源；须在绘制期外调用。与 [restoreSources] 成对使用。 */
     fun excludeSources(ids: Set<Any>) {
-        if (ids == excluded) return
+        val keys = ids.toMorphSourceKeys()
+        if (keys == excluded) return
         val previous = excluded
-        excluded = ids
-        invalidateChanged(previous, ids)
+        excluded = keys
+        invalidateChanged(previous, keys)
     }
 
     /** 清除快照排除；须在绘制期外调用。 */

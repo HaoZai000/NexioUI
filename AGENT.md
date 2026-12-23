@@ -1100,13 +1100,17 @@ LiveMirroredMorphBackdrop(
 
 ### 11.2.1 并行动画与连续打断
 
-- 多张卡同时形变 / A 退出中 B 展开用 `rememberParallelMorphCoordinator<T>(onSessionRemoved)`：`coordinator.open(sourceIds, payload)` 建会话，覆盖层把各自的 `MorphTransition` 通过 `session.attachMorph(morph)` 挂上；退出 / 续开 / 退出完成分别调 `onExitStart(session)` / `onReopen(session)` / `onExitFinished(session)`。背景不再录快照：宿主把实时页面交给 `LiveMirroredMorphBackdrop`，`backdropScale()` / `backdropBlur()` / `backdropDim()` 聚合全部会话，`backdropBlurAbove(session)` / `backdropDimAbove(session)` 取其上会话的模糊与压暗，`otherBackdropScale(session)` 对齐源卡起点；别自己拼排除集合或补间。
-- `rememberMorphTransition` 的 `autoStartSignal` 用于一次性的会话放行信号（如 `{ session.started }`），在协程里收集后直接放行、不触发重组；`Modifier.morphReopenOnCardTap(morph, onMiss = ...)` 处理退出中续开点击；`sourceScale` 默认 1。
-- 卡在另一会话之后的覆盖层用 `MorphOverlayBackdropEffect(blurRadiusPx = { ... }, dimAlpha = { ... })` 叠上面会话的共享模糊与压暗。
+- **接入即天然并行**：同一 `LocalMorphSourceExclusions` 提供者下，只要组件使用 `rememberMorphTransition` 并给形变页挂 `Modifier.morphPage(morph)`，多个不同源的形变就自动组成并行组，无需调用方写协调逻辑。同组活跃形变自动聚合实时背景：`morph.backgroundScale` 取更展开（min）、`morph.backgroundBlur` 与 `morph.state.bgAlpha` 取更强（max）；层序更高（后开始或最近再次交互）且仍在过渡的形变会自动让下面的形变页通过 `morphPage` 绘制期叠上整屏模糊与压暗（模糊层在缩放层外），上层落定后自动恢复，不会把已稳定展开的父页误模糊；下层自身即使已落定，上层过渡期间仍会被压暗/模糊。重新交互（退出中反向续开）会把该形变提到层序最上，`morphPage` 按层序设置 `zIndex`，保证最新交互的页面画在最上层。背景始终是实时镜像页，不录背景快照。
+- 同源连续打断天然支持：退出中点击正在退出的源卡，由 `rememberMorphTransition(sourceIds = ...)` 自动拦截并 `reopen()`，从当前位置反向续开且不触发源卡原点击；拖拽超过 8dp 不拦截，保留滚动。点开另一张源卡则天然形成并行，旧覆盖层按共享进度被上一层模糊/压暗。可选 `onReopen` 用于复位页面外部退出态。
+- 自带展开/收起时钟的多卡形变页（如课程展开浮层）可用 `rememberDrivenMorphTransition(progress = { ... }, closing = { ... }, sourceIds = ...)` 接入同一套库内能力：卡片曲线仍由调用方时钟驱动，库只把外部进度映射成实时背景缩放/模糊/压暗并参与自动聚合、源卡隐藏与反向续开；根布局挂 `Modifier.morphAboveBackdrop(morph)`，只叠上层并行形变的整屏模糊与压暗，不缩放不裁剪自身。
+- 并行/连续打断时，源卡最终大小与位置按「其他并行形变把共享背景缩了多少」自动换算（`MorphTransition.sourceScale`，无需调用方手算）；协调器外层包装根需挂 `Modifier.morphLayer(session)`（直接 morph 用 `Modifier.morphLayer(morph)`），把层序 zIndex 放在真正的兄弟节点上，避免页面内部 `morphPage` 的 zIndex 被外层包装挡住。
+- 一个覆盖层要承载多个业务 payload 会话（同一页面开多个实例）时，仍可用 `rememberParallelMorphCoordinator<T>(onSessionRemoved)` 管理会话：`open(sourceIds, payload)` 建会话，覆盖层 `session.attachMorph(morph)` 挂上形变，退出/完成调 `onExitStart(session)` / `onExitFinished(session)`；同源退出中再次 `open` 自动复用反向续开并把该会话移到 `sessions` 列表末尾（最上层），异源正常并行；重新点击源卡续开同样提升会话列表与形变层序。它的会话与直接 `rememberMorphTransition` 处于同一自动分组，`backdropScale()` / `backdropBlur()` / `backdropDim()` 仍可用于 `LiveMirroredMorphBackdrop`，`otherBackdropScale(session)` 对齐各自源卡起点。
+- `rememberMorphTransition` 的 `autoStartSignal` 用于一次性的会话放行信号（如 `{ session.started }`），在协程里收集后直接放行、不触发重组；`sourceScale` 默认 1。可选 `onReopen` 用于页面外部状态（如退出态标志）在反向续开时复位，不传也能正常续开。
+- 动画期间允许滑动底层实时页面：路由/浮层的挡触摸层在退场时放开（如 `HostedOverlay(touchBlocked = ...)`），覆盖层内容用 `ExitPassthrough(active = ..., live = ...) { ... }` 包住——退出开始后原内容子树通过外层图层位移移出命中测试（组合与状态保留），触摸原生落到下层页面，滚动、回弹、嵌套滚动、横向切换无需转发。`live = false`（`MorphExitFreeze(morph)` 的默认行为）在退出前录一次静态帧供 `MorphTransition` 自身退场使用；自带逐帧退场动画的浮层（如课程展开 `CourseExpandOverlay`）用 `live = true`，每帧重录内容并由兄弟层绘制。给 `rememberMorphTransition` 传 `sourceBounds = { 源卡实时矩形 }`，背景滚动时起落点随源卡移动，源卡仍按 `sourceIds` 全程隐藏。
 
 ### 11.2.2 绘制期源排除与小工具
 
-- 形变期间隐藏源用 `rememberMorphTransition(sourceIds = ...)` 或 `LiveMirroredMorphBackdrop(sourceIds = ...)`：内部按宿主登记到 `LocalMorphSourceExclusions` 的 `MorphSourceExclusions`（多宿主取并集，动画结束或节点销毁时自动恢复）。手动切换用 `rememberMorphSourceExclusions()` 的 `setHiddenSources(owner, ids)` / `clearHiddenSources(owner)`；`excludeSources` / `restoreSources` 仍保留。源元素挂 `Modifier.morphSourceExclusion(id)`（一个节点对应多个源 id 用 `Modifier.morphSourceExclusions(ids)`）。`IconButton` 可直接传 `morphSourceExclusionId`，只排除按钮本体三层、保留外圈阴影。必须在绘制期之外切换；`LazyColumn` / `Card` 的缓存图层会由库自动失效重录。`:gallery` 的 Morph 示例是单帧捕获 + 实时镜像背景的参考。
+- 形变期间隐藏源用 `rememberMorphTransition(sourceIds = ...)` 或 `LiveMirroredMorphBackdrop(sourceIds = ...)`：内部按宿主登记到 `LocalMorphSourceExclusions` 的 `MorphSourceExclusions`（多宿主取并集，动画结束或节点销毁时自动恢复）；同时把形变登记为可反向续开，退出中点击带同 id 的源节点会消费点击并调用 `reopen()`。`Modifier.morphSourceExclusion(id)` / `morphSourceExclusions(ids)` 会保留前面的修饰符链，源卡原有 clickable 逻辑不受影响。手动切换用 `rememberMorphSourceExclusions()` 的 `setHiddenSources(owner, ids)` / `clearHiddenSources(owner)`；`excludeSources` / `restoreSources` 仍保留。源元素挂 `Modifier.morphSourceExclusion(id)`（一个节点对应多个源 id 用 `Modifier.morphSourceExclusions(ids)`）。`IconButton` 可直接传 `morphSourceExclusionId`，只排除按钮本体三层、保留外圈阴影。必须在绘制期之外切换；`LazyColumn` / `Card` 的缓存图层会由库自动失效重录。`:gallery` 的 Morph 示例是单帧捕获 + 实时镜像背景的参考。
 - `Float.morphDimAlpha(isDark, lightMax = MORPH_BACKGROUND_DIM_LIGHT)` 按深浅色换算背景压暗 alpha，浅色不要直接用深色峰值 `0.5f`。
 
 ### 11.3 曲线续播
@@ -1352,7 +1356,7 @@ OverlayDialog(
 | `topappbar` | `CollapsibleTopAppBar` / `rememberSharedScrollBehavior` / `Modifier.scrollEdge` / `topBarContentTopPadding` | 三件套 |
 | `topbarmaterial` | `rememberTopBarMaterialState` | 材质随滚动显隐 |
 | `progressiveblurtopbar` | `ProgressiveBlurTopBar` | 全屏内容页 |
-| `motion` | `rememberMorphTransition` / `rememberParallelMorphCoordinator` / `morphClip` / `morphSnapshotBackground` / `LiveMirroredMorphBackdrop` / `MorphOverlayBackdropEffect` / `rememberMorphSourceExclusions` / `resumeOnCurve*` / `arcBend` | 形变、并行协调、实时镜像背景与覆盖层模糊、源排除、快照背景与曲线 |
+| `motion` | `rememberMorphTransition` / `rememberDrivenMorphTransition` / `rememberParallelMorphCoordinator` / `morphPage` / `morphAboveBackdrop` / `morphClip` / `morphSnapshotBackground` / `LiveMirroredMorphBackdrop` / `rememberMorphSourceExclusions` / `resumeOnCurve*` / `arcBend` | 形变、接入即自动并行、实时镜像背景、覆盖层模糊压暗、源排除、快照背景与曲线 |
 | `anim` | `folmeSpring(damping, response)` | 唯一弹簧工厂 |
 | `scrolledge` / `overscroll` / `scrollhaptic` | `Modifier.scrollEdge` / `overScroll*` / `scrollEndHaptic` | 挂滚动容器 |
 | `background` | `BgEffectBackground` / `BgEffectBackgroundWithPreset` / `BgEffectConfig` | `dynamicBackground` 接可见性 |

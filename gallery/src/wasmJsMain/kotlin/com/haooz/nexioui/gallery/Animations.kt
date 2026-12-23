@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -55,8 +54,8 @@ import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.ChevronBackward
 import com.haooz.nexioui.iconbutton.IconButton
+import com.haooz.nexioui.motion.LiveMirroredMorphBackdrop
 import com.haooz.nexioui.motion.LocalMorphSourceExclusions
-import com.haooz.nexioui.motion.MirroredSnapshotBackdrop
 import com.haooz.nexioui.motion.freezeSource
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.nexioui.motion.morphClip
@@ -92,7 +91,7 @@ private val tileCorner = 14.dp
 /** 圆钮作为形变源时的排除 id（卡片源用 tile.id）。 */
 private const val FAB_SOURCE_ID = "morph-fab"
 
-/** 一次整页快照捕获请求：源矩形、是否胶囊起手、要排除的源 id。 */
+/** 一次整页快照捕获请求：源矩形、是否胶囊起手、本次形变的源 id。 */
 private class MorphCaptureRequest(val rect: Rect, val capsule: Boolean, val sourceId: Any)
 
 /** 手机里那张错落卡：标题、高度、属于哪一列。 */
@@ -331,9 +330,9 @@ private fun StaggeredTiles(
 /**
  * Morph 形变：点卡片或右下圆钮，从命中的矩形长成整页。
  *
- * 打开流程：两帧捕获——第一帧录带源整页并裁出卡片快照；接着排除源（失效缓存图层），
- * 第二帧图层重录时源在绘制期整笔跳过、录出背景快照（1 → 0.9 缩放 + 模糊）——再放行形变；
- * 卡片起手不锁胶囊，圆钮起手才锁。
+ * 打开流程：一帧捕获——录带源整页并按源轮廓裁出卡片快照后放行形变；底层一级页保持实时绘制，
+ * 交给 [LiveMirroredMorphBackdrop] 做缩放 + 四周镜像 + 整屏模糊，源卡由
+ * `rememberMorphTransition(sourceIds = ...)` 在形变期间隐藏。卡片起手不锁胶囊，圆钮起手才锁。
  */
 @Composable
 private fun MorphPhone(width: Dp, height: Dp) {
@@ -343,17 +342,16 @@ private fun MorphPhone(width: Dp, height: Dp) {
     // 圆钮起手才锁胶囊；从卡片起手要让圆角跟卡片自己的一致
     var holdCapsule by remember { mutableStateOf(false) }
     var source by remember { mutableStateOf(Rect.Zero) }
+    // 本次形变的源 id：形变期间隐藏该源卡，收起播完才清空
+    var sourceId by remember { mutableStateOf<Any?>(null) }
     var cardSnapshot by remember { mutableStateOf<TransitionLayerSnapshot?>(null) }
-    var pageSnapshot by remember { mutableStateOf<TransitionLayerSnapshot?>(null) }
-    // 源排除集合 + 两阶段捕获：① 录带源整页裁卡片快照；② 排除源后录背景快照
+    // 源排除集合：形变期间只隐藏本次形变的源卡
     val exclusions = rememberMorphSourceExclusions()
     var captureRequest by remember { mutableStateOf<MorphCaptureRequest?>(null) }
-    // 0 = 空闲；1 = 待录带源整页；2 = 待录排除源后的背景
+    // 0 = 空闲；1 = 待录带源整页（裁卡片快照）
     var captureStage by remember { mutableIntStateOf(0) }
     val captureDone = remember { booleanArrayOf(false) }
     val pageLayer = rememberGraphicsLayer()
-    // 背景快照专用：排除源后的整页
-    val bgLayer = rememberGraphicsLayer()
     // 卡片快照专用：整页里只裁命中卡那一块，并按卡的 G2 圆角裁掉卡外底色
     val cardLayer = rememberGraphicsLayer()
     val scope = rememberCoroutineScope()
@@ -363,85 +361,87 @@ private fun MorphPhone(width: Dp, height: Dp) {
     val rootCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val dimColor = if (NexioTheme.isDark) Color(0xFF2C2C2C) else Color.Black
 
-    PhoneFrame(width = width, height = height) {
-        val panColor = scheme.surface
-        val cornerPx = with(density) { phoneCorner.toPx() }
-        val morph = rememberMorphTransition(
-            cardLeft = source.left,
-            cardTop = source.top,
-            cardWidth = source.width,
-            cardHeight = source.height,
-            screenWidth = constraints.maxWidth.toFloat(),
-            screenHeight = constraints.maxHeight.toFloat(),
-            screenCornerRadius = ScreenCornerRadiiPx(cornerPx, cornerPx, cornerPx, cornerPx),
-            startCornerRadiusDp = tileCorner.value,
-            onBackStart = {},
-            onBack = {
-                started = false
-                expanded = false
-                closing = false
-                pageSnapshot = null
-                cardSnapshot = null
-            },
-            // 收起途中点回：宿主撤回退出意图，背景缩放/模糊由 morph 自己接回
-            onReopen = { closing = false },
-            autoStart = started,
-            predictiveBackEnabled = { false },
-            hold = holdCapsule,
-        )
+    // 整棵子树共用一个排除集合，morph 与背景层的隐藏登记才能落到同一份 exclusions 上
+    CompositionLocalProvider(LocalMorphSourceExclusions provides exclusions) {
+        PhoneFrame(width = width, height = height) {
+            val panColor = scheme.surface
+            val cornerPx = with(density) { phoneCorner.toPx() }
+            val sourceIds = sourceId?.let { setOf(it) } ?: emptySet()
+            val morph = rememberMorphTransition(
+                cardLeft = source.left,
+                cardTop = source.top,
+                cardWidth = source.width,
+                cardHeight = source.height,
+                screenWidth = constraints.maxWidth.toFloat(),
+                screenHeight = constraints.maxHeight.toFloat(),
+                screenCornerRadius = ScreenCornerRadiiPx(cornerPx, cornerPx, cornerPx, cornerPx),
+                startCornerRadiusDp = tileCorner.value,
+                onBackStart = {},
+                onBack = {
+                    started = false
+                    expanded = false
+                    closing = false
+                    sourceId = null
+                    cardSnapshot = null
+                },
+                // 收起途中点回：宿主撤回退出意图，背景缩放/模糊由 morph 自己接回
+                onReopen = { closing = false },
+                autoStart = started,
+                predictiveBackEnabled = { false },
+                hold = holdCapsule,
+                sourceIds = sourceIds,
+            )
 
-        Box(Modifier.fillMaxSize().onGloballyPositioned { rootCoords[0] = it }) {
-            val root: () -> LayoutCoordinates? = { rootCoords[0] }
-            val fabBackdrop = rememberCanvasBackdrop { drawRect(panColor) }
-            val fabCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+            Box(Modifier.fillMaxSize().onGloballyPositioned { rootCoords[0] = it }) {
+                val root: () -> LayoutCoordinates? = { rootCoords[0] }
+                val fabBackdrop = rememberCanvasBackdrop { drawRect(panColor) }
+                val fabCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
 
-            // 打开：两帧捕获。① 下一帧录带源整页、裁出卡片快照；② 排除源并失效缓存图层，
-            // 再下一帧图层重录时源已被跳过，录出背景快照——两个快照都冻结后放行形变
-            val openFrom: (LayoutCoordinates, Int?, Boolean) -> Unit = { coords, tileId, capsule ->
-                val rect = coords.toRootRect(root)
-                // captureRequest 非空 = 上一次捕获还在路上，连点不重复投递
-                if (!rect.isEmpty && !started && captureRequest == null) {
-                    val request = MorphCaptureRequest(rect, capsule, tileId ?: FAB_SOURCE_ID)
-                    captureRequest = request
-                    captureStage = 1
-                    scope.launch {
-                        // ① 带源整页（裁卡片快照）
-                        while (!captureDone[0]) withFrameNanos { }
-                        captureDone[0] = false
-                        val cardSnap = TransitionLayerSnapshot(cardLayer)
-                        cardSnap.freezeSource()
-                        // ② 排除源：失效缓存图层后，下一帧开头图层重录时源整笔跳过
-                        exclusions.excludeSources(setOf(request.sourceId))
-                        captureStage = 2
-                        while (!captureDone[0]) withFrameNanos { }
-                        captureDone[0] = false
-                        val bgSnap = TransitionLayerSnapshot(bgLayer)
-                        bgSnap.freezeSource()
-                        exclusions.restoreSources()
-                        captureStage = 0
-                        captureRequest = null
-                        holdCapsule = capsule
-                        source = rect
-                        cardSnapshot = cardSnap
-                        pageSnapshot = bgSnap
-                        started = true
-                        expanded = true
+                // 打开：下一帧录带源整页、按源矩形与 G2 轮廓裁出卡片快照，冻结后放行形变
+                val openFrom: (LayoutCoordinates, Int?, Boolean) -> Unit = { coords, tileId, capsule ->
+                    val rect = coords.toRootRect(root)
+                    // captureRequest 非空 = 上一次捕获还在路上，连点不重复投递
+                    if (!rect.isEmpty && !started && captureRequest == null) {
+                        val request = MorphCaptureRequest(rect, capsule, tileId ?: FAB_SOURCE_ID)
+                        captureRequest = request
+                        captureStage = 1
+                        scope.launch {
+                            // 带源整页（裁卡片快照）
+                            while (!captureDone[0]) withFrameNanos { }
+                            captureDone[0] = false
+                            val cardSnap = TransitionLayerSnapshot(cardLayer)
+                            cardSnap.freezeSource()
+                            captureStage = 0
+                            captureRequest = null
+                            holdCapsule = capsule
+                            source = rect
+                            sourceId = request.sourceId
+                            cardSnapshot = cardSnap
+                            started = true
+                            expanded = true
+                        }
                     }
                 }
-            }
-            val openFromCard: (LayoutCoordinates, Int) -> Unit = { coords, id -> openFrom(coords, id, false) }
-            val openFromFab: (LayoutCoordinates) -> Unit = { coords -> openFrom(coords, null, true) }
+                val openFromCard: (LayoutCoordinates, Int) -> Unit = { coords, id -> openFrom(coords, id, false) }
+                val openFromFab: (LayoutCoordinates) -> Unit = { coords -> openFrom(coords, null, true) }
 
-            CompositionLocalProvider(LocalMorphSourceExclusions provides exclusions) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(scheme.surface)
-                        .drawWithContent {
-                            val request = captureRequest
-                            when {
-                                request != null && captureStage == 1 && !captureDone[0] -> {
-                                    // ① 带源整页：整页录一遍，按源矩形与 G2 轮廓裁出卡片快照
+                // 底层一级页：实时录制，形变中按进度缩放 + 四周镜像 + 整屏模糊 + 全屏压暗
+                LiveMirroredMorphBackdrop(
+                    shrink = { morph.backgroundScale.value },
+                    blurRadiusPx = { morph.backgroundBlur.value * 12f * density.density },
+                    backgroundColor = panColor,
+                    dimAlpha = { morph.state.value.bgAlpha },
+                    dimColor = dimColor,
+                    sourceIds = sourceIds,
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(scheme.surface)
+                            .drawWithContent {
+                                val request = captureRequest
+                                if (request != null && captureStage == 1 && !captureDone[0]) {
+                                    // 带源整页：整页录一遍，按源矩形与 G2 轮廓裁出卡片快照
                                     pageLayer.record { this@drawWithContent.drawContent() }
                                     cardLayer.recordShaped(
                                         density,
@@ -453,117 +453,94 @@ private fun MorphPhone(width: Dp, height: Dp) {
                                     }
                                     captureDone[0] = true
                                     drawContent()
-                                }
-                                request != null && captureStage == 2 && !captureDone[0] -> {
-                                    // ② 源已被排除（图层在帧首重录时跳过源），录背景快照；
-                                    // 本帧实时页不画（源缺一块），改画带源整页快照避免闪一帧
-                                    bgLayer.record { this@drawWithContent.drawContent() }
-                                    captureDone[0] = true
-                                    drawLayer(pageLayer)
-                                }
-                                // 快照上屏期间实时页整块不画（与 App 一致）
-                                pageSnapshot == null -> drawContent()
-                            }
-                        },
-                ) {
-                    Column(
-                        Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        NexioText("一级页面", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                        StaggeredTiles(root = root, onTile = openFromCard)
-                    }
-                    IconButton(
-                        onClick = { fabCoords[0]?.let(openFromFab) },
-                        backdrop = fabBackdrop,
-                        icon = NexioIcons.Add,
-                        contentDescription = "打开二级页",
-                        modifier = morphSourceExclusion(FAB_SOURCE_ID)
-                            .onGloballyPositioned { coordinates -> fabCoords[0] = coordinates },
-                        iconSize = 26.dp,
-                        buttonHeight = 56.dp,
-                        pressFrozen = { started },
-                    )
-                }
-            }
-
-            if (expanded) {
-                val closeBackdrop = rememberCanvasBackdrop { drawRect(panColor) }
-                // 背景快照：先于形变铺在下层，跟着压暗一起被盖住
-                pageSnapshot?.let { bg ->
-                    MirroredSnapshotBackdrop(
-                        snapshot = bg,
-                        shrink = { morph.backgroundScale.value },
-                        backgroundColor = panColor,
-                        blurRadiusPx = { morph.backgroundBlur.value * 12f * density.density },
-                    )
-                }
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .drawBehind {
-                            val alpha = morph.state.value.bgAlpha
-                            if (alpha > 0.001f) drawRect(dimColor.copy(alpha = alpha))
-                        },
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                val s = morph.state.value
-                                clip = false
-                                transformOrigin = TransformOrigin(s.anchorX, 0.5f)
-                                scaleX = s.scale
-                                scaleY = s.scale
-                                translationX = s.translationX
-                                translationY = s.translationY
-                            }
-                            .morphClip(morph)
-                            .morphSnapshotBackground(
-                                morph = morph,
-                                snapshot = cardSnapshot,
-                                background = panColor,
-                                // 与抓取同一份轮廓：圆钮起手是胶囊，卡片起手是卡圆角
-                                sourceShape = if (holdCapsule) {
-                                    ContinuousCapsule()
                                 } else {
-                                    ContinuousRoundedRectangle(tileCorner)
-                                },
-                            ),
+                                    drawContent()
+                                }
+                            },
                     ) {
+                        Column(
+                            Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            NexioText("一级页面", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                            StaggeredTiles(root = root, onTile = openFromCard)
+                        }
+                        IconButton(
+                            onClick = { fabCoords[0]?.let(openFromFab) },
+                            backdrop = fabBackdrop,
+                            icon = NexioIcons.Add,
+                            contentDescription = "打开二级页",
+                            modifier = morphSourceExclusion(FAB_SOURCE_ID)
+                                .onGloballyPositioned { coordinates -> fabCoords[0] = coordinates },
+                            iconSize = 26.dp,
+                            buttonHeight = 56.dp,
+                            pressFrozen = { started },
+                        )
+                    }
+                }
+
+                if (expanded) {
+                    val closeBackdrop = rememberCanvasBackdrop { drawRect(panColor) }
+                    Box(Modifier.fillMaxSize()) {
                         Box(
                             Modifier
                                 .fillMaxSize()
-                                .graphicsLayer { alpha = morph.state.value.contentAlpha },
-                        ) {
-                            Column(
-                                Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                IconButton(
-                                    onClick = {
-                                        closing = true
-                                        morph.close()
-                                    },
-                                    backdrop = closeBackdrop,
-                                    icon = NexioIcons.ChevronBackward,
-                                    contentDescription = "返回",
-                                    iconSize = 22.dp,
-                                    buttonHeight = 40.dp,
-                                    iconOffset = DpOffset(x = (-2).dp, y = 0.dp),
-                                )
-                                NexioText("二级页面", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                                Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-                                    listOf("示例条目一", "示例条目二", "示例条目三").forEach { label ->
-                                        ArrowPreference(title = label, summary = "辅助说明文本", onClick = {})
-                                    }
+                                .graphicsLayer {
+                                    val s = morph.state.value
+                                    clip = false
+                                    transformOrigin = TransformOrigin(s.anchorX, 0.5f)
+                                    scaleX = s.scale
+                                    scaleY = s.scale
+                                    translationX = s.translationX
+                                    translationY = s.translationY
                                 }
-                                Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(12.dp)) {
-                                    NexioText(
-                                        "辅助说明文本",
-                                        fontSize = 13.sp,
-                                        color = NexioTheme.colorScheme.onSurfaceVariantSummary,
+                                .morphClip(morph)
+                                .morphSnapshotBackground(
+                                    morph = morph,
+                                    snapshot = cardSnapshot,
+                                    background = panColor,
+                                    // 与抓取同一份轮廓：圆钮起手是胶囊，卡片起手是卡圆角
+                                    sourceShape = if (holdCapsule) {
+                                        ContinuousCapsule()
+                                    } else {
+                                        ContinuousRoundedRectangle(tileCorner)
+                                    },
+                                ),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { alpha = morph.state.value.contentAlpha },
+                            ) {
+                                Column(
+                                    Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            closing = true
+                                            morph.close()
+                                        },
+                                        backdrop = closeBackdrop,
+                                        icon = NexioIcons.ChevronBackward,
+                                        contentDescription = "返回",
+                                        iconSize = 22.dp,
+                                        buttonHeight = 40.dp,
+                                        iconOffset = DpOffset(x = (-2).dp, y = 0.dp),
                                     )
+                                    NexioText("二级页面", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+                                        listOf("示例条目一", "示例条目二", "示例条目三").forEach { label ->
+                                            ArrowPreference(title = label, summary = "辅助说明文本", onClick = {})
+                                        }
+                                    }
+                                    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(12.dp)) {
+                                        NexioText(
+                                            "辅助说明文本",
+                                            fontSize = 13.sp,
+                                            color = NexioTheme.colorScheme.onSurfaceVariantSummary,
+                                        )
+                                    }
                                 }
                             }
                         }

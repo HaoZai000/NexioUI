@@ -24,14 +24,10 @@ import com.haooz.nexioui.window.ScreenCornerRadiiPx
 import com.haooz.softglass.platform.isRenderEffectSupported
 
 /**
- * 外部驱动进度版的 morph：保留自带展开/收起时钟的页面（如课程卡多卡错峰浮层）接入
- * 库内自动并行、源卡隐藏、连续打断与实时背景的能力。
+ * 由调用方驱动进度的形变，用于自带展开/收起时钟的页面。
  *
- * 页面自己的卡片曲线完全由调用方的 [progress] / [closing] 驱动，库只负责：
- * - 按 [sourceIds] 在形变生命周期内隐藏源卡，并登记退出中点击源卡自动 [MorphTransition.reopen]；
- * - 把 [backgroundScaleProgress] / [backgroundBlurProgress] / [backgroundDimProgress]
- *   转成实时背景状态，并在同一 [LocalMorphSourceExclusions] 组内自动聚合；
- * - 通过 [Modifier.morphAboveBackdrop] 给被更晚形变压在下面的页面叠模糊与压暗。
+ * 库负责源卡隐藏与点击续开、实时源几何解析、背景聚合，以及并行上层模糊/压暗。
+ * [sourceBounds] 仅用于将源几何换算到非根坐标系。
  */
 @Composable
 fun rememberDrivenMorphTransition(
@@ -43,9 +39,9 @@ fun rememberDrivenMorphTransition(
     screenHeight: Float,
     screenCornerRadius: ScreenCornerRadiiPx,
     startCornerRadiusDp: Float,
-    /** 当前形变进度 0..1（由调用方自己的时钟驱动，可为负越界由库 clamp）。 */
+    /** 当前形变进度，超出范围时由库 clamp 到 0..1。 */
     progress: () -> Float,
-    /** 是否处于退出动画中；退出中点击源卡会被库拦截并调用 [onReopen]。 */
+    /** 是否正在退出；退出期间点击源卡会触发 [onReopen]。 */
     closing: () -> Boolean,
     canReopen: () -> Boolean = closing,
     onCloseRequest: () -> Unit = {},
@@ -69,6 +65,17 @@ fun rememberDrivenMorphTransition(
     val currentBlurProg by rememberUpdatedState(backgroundBlurProgress)
     val currentDimProg by rememberUpdatedState(backgroundDimProgress)
     val currentSourceScale by rememberUpdatedState(sourceScale)
+    val currentSourceIds by rememberUpdatedState(sourceIds)
+    val exclusions = LocalMorphSourceExclusions.current
+
+    fun fallbackSourceRect(): Rect =
+        Rect(cardLeft, cardTop, cardLeft + cardWidth, cardTop + cardHeight)
+
+    fun resolveSourceBounds(): Rect? = exclusions.resolveTransitionSourceBounds(
+        ids = currentSourceIds,
+        override = currentSourceBounds?.invoke(),
+        fallback = fallbackSourceRect(),
+    )
 
     val rawAnimState = remember {
         derivedStateOf {
@@ -103,7 +110,6 @@ fun rememberDrivenMorphTransition(
         }
     }
 
-    val exclusions = LocalMorphSourceExclusions.current
     val hideOwner = remember { Any() }
     val participant = remember {
         MorphParticipant(
@@ -161,12 +167,7 @@ fun rememberDrivenMorphTransition(
         layerOrder = participant.orderState,
         sourceScale = parallelSourceScaleState,
         boundsProvider = {
-            val live = currentSourceBounds?.invoke()
-            if (live != null && live.width > 0f && live.height > 0f) {
-                live
-            } else {
-                Rect(cardLeft, cardTop, cardLeft + cardWidth, cardTop + cardHeight)
-            }
+            resolveSourceBounds() ?: fallbackSourceRect()
         },
         onClose = { onBeforeFinish ->
             currentOnCloseRequest()
@@ -197,10 +198,9 @@ fun rememberDrivenMorphTransition(
 }
 
 /**
- * 只叠“上面并行形变”的整屏模糊与压暗，不缩放不裁剪自己的页面。
- * 用于自己负责卡片几何的多卡形变浮层（如课程展开浮层）。
- * 压暗只作用在本层已有像素上（Offscreen + SrcATop），透明区域保持透明，
- * 避免透明卡片浮层在并行时把整屏背景一起压暗。
+ * 仅叠加来自上层并行形变的模糊与压暗，不缩放或裁剪本层。
+ *
+ * 使用离屏合成与 `SrcAtop`，只作用于本层已有像素，透明区域不会被压暗。
  */
 @Composable
 fun Modifier.morphAboveBackdrop(

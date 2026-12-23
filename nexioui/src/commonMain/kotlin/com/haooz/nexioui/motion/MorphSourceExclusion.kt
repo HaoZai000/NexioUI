@@ -1,6 +1,8 @@
 package com.haooz.nexioui.motion
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -8,12 +10,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.invalidateDraw
@@ -22,31 +28,192 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
+/** 形变源标识；[scope] 区分不同页面里的同名源，`null` 表示全局唯一。 */
+@Immutable
+data class MorphSourceKey(
+    val id: Any,
+    val scope: Any? = null,
+)
+
+internal fun Any.toMorphSourceKey(): MorphSourceKey =
+    this as? MorphSourceKey ?: MorphSourceKey(this)
+
+private fun sourceKeyMatches(entry: Any, key: MorphSourceKey): Boolean {
+    val target = entry.toMorphSourceKey()
+    return if (target.scope != null) target == key else target.id == key.id
+}
+
+private fun sourceEntryMatches(entries: Set<Any>, key: MorphSourceKey): Boolean {
+    for (entry in entries) {
+        if (sourceKeyMatches(entry, key)) return true
+    }
+    return false
+}
+
 /**
- * 形变快照的「源排除」集合：
- * 录整页快照期间让指定源元素在绘制期整笔跳过，源背后的页面内容照常入画
+ * 源节点的实时几何。
+ *
+ * 坐标在读取时按当前布局变换现算（兼容滚动与翻页）；完全离开根视口或节点回收后
+ * 保留最后一次可见矩形。
  */
+@Stable
+class MorphSourceRegistration internal constructor(
+    val keys: Set<MorphSourceKey>,
+) {
+    private var coordinates: LayoutCoordinates? = null
+    private var lastRect: Rect? = null
+    private var lastVisibleRect: Rect? = null
+
+    /** 绑定节点的布局坐标。 */
+    fun updateCoordinates(coords: LayoutCoordinates) {
+        coordinates = coords
+    }
+
+    /** 解除坐标绑定，保留最后可见矩形作为兜底。 */
+    fun detach() {
+        coordinates = null
+    }
+
+    /** 根坐标矩形；完全离开视口后返回最后可见位置。 */
+    fun boundsInRoot(viewport: Rect? = null): Rect? {
+        val coords = coordinates
+        if (coords != null && coords.isAttached) {
+            val live = coords.rootRect()
+            if (live != null) {
+                lastRect = live
+                val vp = viewport ?: coords.rootViewport()
+                if (vp == null || !vp.isUsable()) {
+                    if (viewport == null) lastVisibleRect = live
+                    return live
+                }
+                if (live.overlaps(vp)) {
+                    lastVisibleRect = live
+                    return live
+                }
+                return lastVisibleRect?.takeIf { it.isUsable() } ?: live
+            }
+        }
+        return lastVisibleRect?.takeIf { it.isUsable() } ?: lastRect?.takeIf { it.isUsable() }
+    }
+
+    internal fun isLiveVisible(viewport: Rect? = null): Boolean {
+        val coords = coordinates ?: return false
+        if (!coords.isAttached) return false
+        val live = coords.rootRect() ?: return false
+        val vp = viewport ?: coords.rootViewport() ?: return true
+        return !vp.isUsable() || live.overlaps(vp)
+    }
+}
+
+private fun LayoutCoordinates.rootRect(): Rect? {
+    val origin = localToRoot(Offset.Zero)
+    val w = size.width.toFloat()
+    val h = size.height.toFloat()
+    if (!(w > 0f && h > 0f) || !origin.x.isFinite() || !origin.y.isFinite()) return null
+    val rect = Rect(origin.x, origin.y, origin.x + w, origin.y + h)
+    return rect.takeIf { it.isUsable() }
+}
+
+private fun LayoutCoordinates.rootViewport(): Rect? {
+    val root = runCatching { findRootCoordinates() }.getOrNull() ?: return null
+    val width = root.size.width.toFloat()
+    val height = root.size.height.toFloat()
+    if (!(width > 0f && height > 0f)) return null
+    return Rect(0f, 0f, width, height)
+}
+
+private fun Rect.isUsable(): Boolean = width > 0f && height > 0f && isFinite
+
+/** 创建并登记一组源标识的实时几何注册。 */
+@Composable
+fun rememberMorphSourceRegistration(vararg keys: MorphSourceKey): MorphSourceRegistration {
+    val exclusions = LocalMorphSourceExclusions.current
+    val keyList = keys.toList()
+    val registration = remember(exclusions, keyList) {
+        MorphSourceRegistration(keyList.toSet())
+    }
+    DisposableEffect(exclusions, registration) {
+        exclusions.registerSource(registration)
+        onDispose { exclusions.unregisterSource(registration) }
+    }
+    return registration
+}
+
+/** 跟踪该节点的实时布局，不影响绘制与触摸。 */
+fun Modifier.morphSource(registration: MorphSourceRegistration): Modifier =
+    this.then(MorphSourceTrackingElement(registration))
+
+private class MorphSourceTrackingElement(
+    val registration: MorphSourceRegistration,
+) : ModifierNodeElement<MorphSourceTrackingNode>() {
+    override fun create(): MorphSourceTrackingNode = MorphSourceTrackingNode(registration)
+
+    override fun update(node: MorphSourceTrackingNode) {
+        node.swapRegistration(registration)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "morphSource"
+        properties["keys"] = registration.keys
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is MorphSourceTrackingElement && other.registration === registration
+
+    override fun hashCode(): Int = registration.hashCode()
+}
+
+private class MorphSourceTrackingNode(
+    var registration: MorphSourceRegistration,
+) : Modifier.Node(), LayoutAwareModifierNode {
+    private var lastCoordinates: LayoutCoordinates? = null
+
+    override fun onPlaced(coordinates: LayoutCoordinates) {
+        lastCoordinates = coordinates
+        registration.updateCoordinates(coordinates)
+    }
+
+    internal fun swapRegistration(next: MorphSourceRegistration) {
+        if (registration === next) return
+        registration.detach()
+        registration = next
+        lastCoordinates?.takeIf { it.isAttached }?.let { next.updateCoordinates(it) }
+    }
+
+    override fun onDetach() {
+        registration.detach()
+        lastCoordinates = null
+    }
+}
+
+/** 形变源节点、实时几何与自动并行状态的共享注册表。 */
 @Stable
 class MorphSourceExclusions {
     private var excluded: Set<Any> = emptySet()
     private val hiddenOwners = mutableMapOf<Any, Set<Any>>()
     private var hiddenIds: Set<Any> = emptySet()
 
-    /** 登记过的排除节点：集合变化时只失效排除状态真正变化的节点。 */
+    /** 已登记的排除节点。 */
     private val nodes = mutableSetOf<MorphSourceExclusionNode>()
 
-    /** 已登记的可反向打开形变：源卡在退出动画期间被点击时由库直接续开。 */
+    /** 源标识到可续开形变的映射。 */
     private val morphs = mutableMapOf<Any, Pair<Set<Any>, MorphTransition>>()
 
-    /**
-     * 当前仍在过渡中的形变参与者（展开/收起/续开/跟手）。
-     * 同一集合里的多个形变不用调用方拿协调器，就能自动共享背景进度并互压旧覆盖层。
-     */
+    /** 源标识到实时几何注册的映射，同一源可有多个并存实例。 */
+    private val sources = mutableMapOf<MorphSourceKey, MutableList<MorphSourceRegistration>>()
+
+    /** 节点离开组合后保留的矩形。 */
+    private val detachedSourceBounds = mutableMapOf<MorphSourceKey, Rect>()
+
+    /** 当前形变参与者，用于自动并行协调。 */
     private val participants = mutableStateListOf<MorphParticipant>()
     private var nextParticipantOrder = 0L
 
-    /** 这一遍绘制里 [id] 是否应跳过；只应在绘制期读（[morphSourceExclusion] 内部会读）。 */
-    fun isExcluded(id: Any): Boolean = id in excluded || id in hiddenIds
+    /** 当前绘制是否跳过该源。 */
+    fun isExcluded(id: Any): Boolean {
+        val key = id.toMorphSourceKey()
+        return sourceEntryMatches(excluded, key) || sourceEntryMatches(hiddenIds, key)
+    }
 
     internal fun register(node: MorphSourceExclusionNode) {
         nodes.add(node)
@@ -56,22 +223,100 @@ class MorphSourceExclusions {
         nodes.remove(node)
     }
 
-    /**
-     * 只失效排除状态发生变化的源节点，迫使它们所在的缓存图层在下一帧开头重录。
-     *
-     * 连续形变打断时排除集合通常只增减一个会话的 id（如 {A} → {A, B} → {B}）；
-     * 无差别失效屏幕上所有源节点会把未变化的卡片缓存图层也打回重录，白白放大每帧绘制成本。
-     */
-    private fun invalidateChanged(previous: Set<Any>, current: Set<Any>) {
-        for (node in nodes) {
-            if ((node.id in previous) != (node.id in current)) node.invalidateDraw()
+    internal fun registerSource(registration: MorphSourceRegistration) {
+        for (key in registration.keys) {
+            detachedSourceBounds.remove(key)
+            sources.getOrPut(key) { mutableListOf() } += registration
+        }
+    }
+
+    internal fun unregisterSource(registration: MorphSourceRegistration) {
+        val fallback = registration.boundsInRoot()
+        for (key in registration.keys) {
+            sources[key]?.let { list ->
+                list -= registration
+                if (list.isEmpty()) sources.remove(key)
+            }
+            if (fallback != null && fallback.isUsable()) detachedSourceBounds[key] = fallback
         }
     }
 
     /**
-     * 按宿主（例如一个 LiveMirroredMorphBackdrop）登记形变期间要隐藏的源 id；
-     * 多个宿主并行时取并集，只隐藏真正参与形变的源卡。
+     * 解析源标识的根坐标矩形。
+     *
+     * 多实例时优先可见且距 [near] 最近者；无活跃节点时返回回收前的兜底矩形。
      */
+    fun sourceBounds(key: Any, viewport: Rect? = null, near: Rect? = null): Rect? {
+        val target = key.toMorphSourceKey()
+        val candidates = LinkedHashSet<MorphSourceRegistration>()
+        if (target.scope != null) {
+            sources[target]?.let { candidates += it }
+        } else {
+            for ((registered, list) in sources) {
+                if (registered.id == target.id) candidates += list
+            }
+        }
+        if (candidates.isEmpty()) {
+            if (target.scope != null) return detachedSourceBounds[target]
+            var fallback: Rect? = null
+            for ((registered, rect) in detachedSourceBounds) {
+                if (registered.id == target.id) {
+                    fallback = rect
+                    break
+                }
+            }
+            return fallback
+        }
+        var best: Rect? = null
+        var bestVisible = false
+        var bestDistance = Float.MAX_VALUE
+        for (registration in candidates) {
+            val bounds = registration.boundsInRoot(viewport) ?: continue
+            val visible = registration.isLiveVisible(viewport)
+            val distance = if (near == null || !near.isUsable()) {
+                0f
+            } else {
+                val dx = bounds.center.x - near.center.x
+                val dy = bounds.center.y - near.center.y
+                dx * dx + dy * dy
+            }
+            if (best == null || (visible && !bestVisible) ||
+                (visible == bestVisible && distance < bestDistance)
+            ) {
+                best = bounds
+                bestVisible = visible
+                bestDistance = distance
+            }
+        }
+        return best
+    }
+
+    internal fun resolveTransitionSourceBounds(
+        ids: Set<Any>,
+        override: Rect?,
+        fallback: Rect,
+    ): Rect? {
+        if (override != null && override.width > 0f && override.height > 0f) return override
+        if (ids.isEmpty()) return null
+        val near = fallback.takeIf { it.width > 0f && it.height > 0f }
+        for (id in ids) {
+            val found = sourceBounds(id, near = near)
+            if (found != null && found.width > 0f && found.height > 0f) return found
+        }
+        return null
+    }
+
+    /** 仅失效排除状态发生变化的节点，避免无关缓存图层重录。 */
+    private fun invalidateChanged(previous: Set<Any>, current: Set<Any>) {
+        for (node in nodes) {
+            val key = node.key
+            if (sourceEntryMatches(previous, key) != sourceEntryMatches(current, key)) {
+                node.invalidateDraw()
+            }
+        }
+    }
+
+    /** 登记 [owner] 需要隐藏的源；多个宿主取并集。 */
     fun setHiddenSources(owner: Any, ids: Set<Any>) {
         if (ids.isEmpty()) {
             clearHiddenSources(owner)
@@ -85,6 +330,7 @@ class MorphSourceExclusions {
         invalidateChanged(previous, current)
     }
 
+    /** 清除 [owner] 的隐藏源登记。 */
     fun clearHiddenSources(owner: Any) {
         if (hiddenOwners.remove(owner) == null) return
         val previous = hiddenIds
@@ -93,7 +339,7 @@ class MorphSourceExclusions {
         invalidateChanged(previous, current)
     }
 
-    /** 登记一个正在使用这些源卡的形变；退出期间源卡点击会反向打开该形变，无需宿主额外接手势。 */
+    /** 登记可被源节点点击续开的形变。 */
     fun registerMorph(owner: Any, ids: Set<Any>, morph: MorphTransition) {
         if (ids.isEmpty()) {
             morphs.remove(owner)
@@ -102,6 +348,7 @@ class MorphSourceExclusions {
         morphs[owner] = ids to morph
     }
 
+    /** 解除可续开形变登记。 */
     fun unregisterMorph(owner: Any) {
         morphs.remove(owner)
     }
@@ -112,7 +359,7 @@ class MorphSourceExclusions {
         if (participants.none { it === participant }) participants.add(participant)
     }
 
-    /** 再次交互（如退出途中反向续开）：把该形变提到层序最上，成为最新交互的顶层。 */
+    /** 重新交互时提升层序。 */
     internal fun promoteParticipant(participant: MorphParticipant) {
         if (participants.none { it === participant }) return
         participant.order = nextParticipantOrder++
@@ -122,7 +369,7 @@ class MorphSourceExclusions {
         participants.remove(participant)
     }
 
-    /** 只有层序最高的形变参与返回分发，避免下层/退出中的会话抢走顶层返回。 */
+    /** 是否为层序最高的参与者。 */
     internal fun isTopParticipant(participant: MorphParticipant): Boolean {
         val mine = participant.orderState.longValue
         for (i in participants.indices) {
@@ -132,7 +379,7 @@ class MorphSourceExclusions {
         return true
     }
 
-    /** 同一组内仍在过渡（或本身是已落定顶层页）的形变取更展开的一份背景缩放。 */
+    /** 聚合并行背景缩放。 */
     internal fun aggregateScale(self: MorphParticipant, raw: Float): Float {
         var best = raw
         for (i in participants.indices) {
@@ -166,10 +413,7 @@ class MorphSourceExclusions {
         return best
     }
 
-    /**
-     * 其他并行形变当前共享背景的缩放（不含自己）。
-     * 用于源卡最终落点/起点：背景被其他形变缩小时，源卡在图面上也是缩过的。
-     */
+    /** 其他并行形变的聚合背景缩放。 */
     internal fun otherScale(self: MorphParticipant): Float {
         var best = 1f
         for (i in participants.indices) {
@@ -181,7 +425,7 @@ class MorphSourceExclusions {
         return best
     }
 
-    /** 层序比 [self] 更高、仍在过渡中的形变（画在它上面）的模糊进度。 */
+    /** 更高层并行形变的模糊进度。 */
     internal fun aboveBlur(self: MorphParticipant): Float {
         var best = 0f
         for (i in participants.indices) {
@@ -193,7 +437,7 @@ class MorphSourceExclusions {
         return best
     }
 
-    /** 层序比 [self] 更高、仍在过渡中的形变（画在它上面）的压暗 alpha。 */
+    /** 更高层并行形变的压暗透明度。 */
     internal fun aboveDim(self: MorphParticipant): Float {
         var best = 0f
         for (i in participants.indices) {
@@ -205,11 +449,12 @@ class MorphSourceExclusions {
         return best
     }
 
-    /** 找到该源卡上正在退出的形变；多个时取层序最高的一个。 */
+    /** 查找该源上可续开的最高层形变。 */
     internal fun findReopenable(id: Any): MorphTransition? {
+        val key = id.toMorphSourceKey()
         var found: MorphTransition? = null
         for ([ids, morph] in morphs.values) {
-            if (id in ids && morph.canReopen &&
+            if (sourceEntryMatches(ids, key) && morph.canReopen &&
                 (found == null || morph.layerOrder.value > found.layerOrder.value)
             ) {
                 found = morph
@@ -218,12 +463,7 @@ class MorphSourceExclusions {
         return found
     }
 
-    /**
-     * 开始排除 [ids] 这些源（必须在绘制期外调用）。
-     *
-     * 切换字段并失效相关图层；下一帧根绘制开头图层重录时，源元素已被跳过。
-     * 与 [restoreSources] 成对使用。
-     */
+    /** 设置快照排除的源；须在绘制期外调用。与 [restoreSources] 成对使用。 */
     fun excludeSources(ids: Set<Any>) {
         if (ids == excluded) return
         val previous = excluded
@@ -231,7 +471,7 @@ class MorphSourceExclusions {
         invalidateChanged(previous, ids)
     }
 
-    /** 结束排除，恢复实时页面里源元素的绘制（必须在绘制期外调用）。 */
+    /** 清除快照排除；须在绘制期外调用。 */
     fun restoreSources() {
         if (excluded.isEmpty()) return
         val previous = excluded
@@ -240,17 +480,17 @@ class MorphSourceExclusions {
     }
 }
 
-/** 一个正在使用形变的参与者：库内自动聚合背景与旧覆盖层效果的最小信息。 */
+/** 形变参与者的最小状态。 */
 internal class MorphParticipant(
     initialOrder: Long,
     val isActive: () -> Boolean,
     val rawScale: () -> Float,
     val rawBlur: () -> Float,
     val rawDim: () -> Float,
-    /** 顶层并行浮层落定后仍保持共享背景状态（课程卡多实例浮层）；嵌套父页保持 false。 */
+    /** 落定后是否继续参与背景聚合。 */
     val contributesWhenInactive: Boolean = false,
 ) {
-    /** 层序：越大越靠上；重新交互时由 [MorphSourceExclusions.promoteParticipant] 提升。 */
+    /** 层序，越大越靠上。 */
     internal val orderState = mutableLongStateOf(initialOrder)
     var order: Long
         get() = orderState.longValue
@@ -259,26 +499,18 @@ internal class MorphParticipant(
     fun contributesToBackdrop(): Boolean = isActive() || contributesWhenInactive
 }
 
-/** 没有提供者时共用的空集合：永远不排除任何源。 */
+/** 未提供局部集合时使用的共享实例。 */
 private val EmptyMorphSourceExclusions = MorphSourceExclusions()
 
-/**
- * 当前页面提供的源排除集合。
- *
- * 页面根用 [LocalMorphSourceExclusions] 提供后，形变源元素用 [morphSourceExclusion] 标记；
- * 没有提供时源元素照常绘制。
- */
+/** 当前页面的源注册与排除集合。 */
 val LocalMorphSourceExclusions = staticCompositionLocalOf { EmptyMorphSourceExclusions }
 
-/** 记住一份源排除集合，供页面根提供给 [LocalMorphSourceExclusions]。 */
+/** 创建页面级源注册与排除集合。 */
 @Composable
 fun rememberMorphSourceExclusions(): MorphSourceExclusions = remember { MorphSourceExclusions() }
 
 /**
- * 把本节点标记为形变源：快照录制期间若命中 [id]，这一遍绘制整笔跳过
- * （不是 alpha = 0，子节点的绘制与自身底色都不发生），源背后真实的页面内容照常画进快照。
- *
- * 判定在绘制期求值，不触发重组；布局占位不变，所以源矩形与相邻节点几何都不受影响。
+ * 将节点标记为形变源：排除期间跳过该节点绘制，并登记实时几何供形变解析。
  */
 @Suppress("ModifierFactoryUnreferencedReceiver")
 @Composable
@@ -288,15 +520,17 @@ fun Modifier.morphSourceExclusion(id: Any): Modifier {
     return this.then(element)
 }
 
-/**
- * 无接收者入口：[Modifier.morphSourceExclusion] 的等价写法，供直接把它当作 Modifier 使用的调用点。
- */
+/** 带作用域的源标记；不同页面中的同名源互不影响。 */
+@Suppress("ModifierFactoryUnreferencedReceiver")
+@Composable
+fun Modifier.morphSourceExclusion(id: Any, scope: Any?): Modifier =
+    morphSourceExclusion(MorphSourceKey(id, scope))
+
+/** [Modifier.morphSourceExclusion] 的无接收者版本。 */
 @Composable
 fun morphSourceExclusion(id: Any): Modifier = Modifier.morphSourceExclusion(id)
 
-/**
- * 一个节点对应多个源 id（例如同名课程聚合成的一张卡）：命中其中任意一个都整笔跳过。
- */
+/** 一个节点对应多个源标识。 */
 @Composable
 fun Modifier.morphSourceExclusions(ids: Set<Any>): Modifier {
     var result = this
@@ -313,10 +547,11 @@ private class MorphSourceExclusionElement(
 
     override fun update(node: MorphSourceExclusionNode) {
         if (node.id != id || node.exclusions !== exclusions) {
-            if (node.isAttached) node.exclusions.unregister(node)
+            if (node.isAttached) node.detachBindings()
             node.id = id
+            node.key = id.toMorphSourceKey()
             node.exclusions = exclusions
-            if (node.isAttached) exclusions.register(node)
+            if (node.isAttached) node.attachBindings()
             node.invalidateDraw()
         }
     }
@@ -338,23 +573,51 @@ private class MorphSourceExclusionElement(
 internal class MorphSourceExclusionNode(
     var id: Any,
     var exclusions: MorphSourceExclusions,
-) : Modifier.Node(), DrawModifierNode, PointerInputModifierNode {
+) : Modifier.Node(), DrawModifierNode, PointerInputModifierNode, LayoutAwareModifierNode {
 
     private var pointerId: PointerId? = null
     private var downPosition = Offset.Zero
     private var downMorph: MorphTransition? = null
     private var moved = false
+    private var registration: MorphSourceRegistration? = null
+    private var lastCoordinates: LayoutCoordinates? = null
+
+    var key: MorphSourceKey = id.toMorphSourceKey()
+        internal set
 
     override fun onAttach() {
-        exclusions.register(this)
+        attachBindings()
     }
 
     override fun onDetach() {
+        detachBindings()
+        lastCoordinates = null
+    }
+
+    internal fun attachBindings() {
+        exclusions.register(this)
+        val source = MorphSourceRegistration(setOf(key))
+        lastCoordinates?.takeIf { it.isAttached }?.let(source::updateCoordinates)
+        registration = source
+        exclusions.registerSource(source)
+    }
+
+    internal fun detachBindings() {
         exclusions.unregister(this)
+        registration?.let { source ->
+            exclusions.unregisterSource(source)
+            source.detach()
+        }
+        registration = null
+    }
+
+    override fun onPlaced(coordinates: LayoutCoordinates) {
+        lastCoordinates = coordinates
+        registration?.updateCoordinates(coordinates)
     }
 
     override fun ContentDrawScope.draw() {
-        if (!exclusions.isExcluded(id)) drawContent()
+        if (!exclusions.isExcluded(key)) drawContent()
     }
 
     override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
@@ -365,7 +628,7 @@ internal class MorphSourceExclusionNode(
             if (changes.size != 1) return
             val change = changes[0]
             if (!change.changedToDownIgnoreConsumed()) return
-            val morph = exclusions.findReopenable(id) ?: return
+            val morph = exclusions.findReopenable(key) ?: return
             pointerId = change.id
             downPosition = change.position
             downMorph = morph
@@ -383,7 +646,7 @@ internal class MorphSourceExclusionNode(
             val shouldReopen = !moved && morph != null && morph.canReopen
             resetPointer()
             if (shouldReopen) {
-                // 消费抬起，取消源卡自身点击，只做反向续开。
+                // 消费抬起事件，避免同时触发源卡点击。
                 change.consume()
                 morph.reopen()
             }

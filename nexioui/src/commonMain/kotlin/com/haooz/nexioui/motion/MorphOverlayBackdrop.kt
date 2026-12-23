@@ -16,12 +16,9 @@ import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.platform.isRenderEffectSupported
 
 /**
- * 形变页统一根修饰符：缩放/裁剪 + 并行时自动叠在上面形变的模糊与压暗。
+ * 形变页根修饰符：应用缩放与裁剪，并叠加层序更高的并行形变的模糊与压暗。
  *
- * 调用方只需要把它挂在页面根上；同一 [LocalMorphSourceExclusions] 集合里层序更高、仍在
- * 过渡的形变会自动压暗并模糊本页，重新交互（反向续开）的形变会提升层序并画在最上层，
- * 不需要调用方传协调器进度或额外挂覆盖层修饰符。
- * 模糊层在缩放层外，避免被缩小后的图层边界裁出硬边；所有进度都在绘制期读取，不触发重组。
+ * 同一 [LocalMorphSourceExclusions] 组内自动协调层序与背景效果；进度在绘制期读取。
  */
 @Composable
 fun Modifier.morphPage(

@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -14,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -26,11 +29,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.ensureSkikoBackend
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 
 /**
  * 锁住「列表行作为形变源被排除」这条行为。
@@ -199,11 +204,99 @@ class MorphSourceExclusionTest {
         assertEquals(0, rowDraws[2], "从未被排除的 c 不应被连带失效重录")
     }
 
+    @Test
+    fun 带作用域的同名源只隐藏匹配作用域() = runComposeUiTest {
+        ensureSkikoBackend()
+        val draws = IntArray(2)
+        var request by mutableIntStateOf(0)
+        val exclusionsHolder = arrayOfNulls<MorphSourceExclusions>(1)
+        setContent {
+            request
+            val exclusions = rememberMorphSourceExclusions()
+            exclusionsHolder[0] = exclusions
+            CompositionLocalProvider(LocalMorphSourceExclusions provides exclusions) {
+                Column(Modifier.fillMaxSize()) {
+                    RowItem(MorphSourceKey("course", "week-1"), draws, 0, {})
+                    RowItem(MorphSourceKey("course", "week-2"), draws, 1, {})
+                }
+            }
+        }
+        waitForIdle()
+        assertEquals(1, draws[0])
+        assertEquals(1, draws[1])
+
+        runOnIdle {
+            draws.fill(0)
+            exclusionsHolder[0]!!.excludeSources(setOf(MorphSourceKey("course", "week-1")))
+            request++
+        }
+        waitForIdle()
+        assertEquals(0, draws[0], "只隐藏 week-1 的源")
+        assertEquals(1, draws[1], "另一个作用域的同名源不受影响")
+
+        runOnIdle {
+            draws.fill(0)
+            exclusionsHolder[0]!!.restoreSources()
+            request++
+        }
+        waitForIdle()
+        assertEquals(1, draws[0])
+        assertEquals(1, draws[1])
+    }
+
+    @Test
+    fun 源节点实时矩形跟随布局且滑出后停在最后可见位置() = runComposeUiTest {
+        ensureSkikoBackend()
+        var x by mutableIntStateOf(10)
+        var present by mutableStateOf(true)
+        val exclusionsHolder = arrayOfNulls<MorphSourceExclusions>(1)
+        setContent {
+            val exclusions = rememberMorphSourceExclusions()
+            exclusionsHolder[0] = exclusions
+            CompositionLocalProvider(LocalMorphSourceExclusions provides exclusions) {
+                Box(Modifier.fillMaxSize()) {
+                    if (present) {
+                        Box(
+                            Modifier
+                                .offset { IntOffset(x, 0) }
+                                .size(48.dp)
+                                .morphSourceExclusion("src")
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        val exclusions = exclusionsHolder[0]!!
+        val start = exclusions.sourceBounds("src")
+        assertNotNull(start)
+        assertEquals(10f, start.left, 2f)
+
+        runOnIdle { x = 300 }
+        waitForIdle()
+        val moved = exclusions.sourceBounds("src")
+        assertNotNull(moved)
+        assertEquals(300f, moved.left, 2f)
+        assertEquals(start.width, moved.width, 1f)
+
+        runOnIdle { x = 100_000 }
+        waitForIdle()
+        val offscreen = exclusions.sourceBounds("src")
+        assertNotNull(offscreen)
+        assertEquals(moved, offscreen, "完全滑出根视口后停在最后可见矩形")
+
+        runOnIdle { present = false }
+        waitForIdle()
+        val detached = exclusions.sourceBounds("src")
+        assertNotNull(detached)
+        assertEquals(moved, detached, "源节点离开组合后仍保留最后可用矩形")
+    }
+
 }
 
 @Composable
 private fun RowItem(
-    id: String,
+    id: Any,
     counter: IntArray,
     index: Int,
     onClick: () -> Unit,

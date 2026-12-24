@@ -8,7 +8,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -17,6 +20,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -48,6 +52,8 @@ fun LiveMirroredMorphBackdrop(
     sourceIds: Set<Any> = emptySet(),
     /** 源卡隐藏条件，默认按背景缩放/模糊是否激活判断。 */
     hideSources: () -> Boolean = { shrink() < 1f || blurRadiusPx() > 0f },
+    /** 是否被上层不透明全屏页完全遮住：遮住时停掉录制、镜像与模糊，避免空转。 */
+    covered: () -> Boolean = { false },
     content: @Composable () -> Unit,
 ) {
     val effectSupported = remember { isRenderEffectSupported() }
@@ -79,6 +85,18 @@ fun LiveMirroredMorphBackdrop(
     DisposableEffect(exclusions, hideOwner) {
         onDispose { exclusions.clearHiddenSources(hideOwner) }
     }
+    var mirrorReady by remember { mutableStateOf(false) }
+    val currentCovered = rememberUpdatedState(covered)
+    LaunchedEffect(recording.value) {
+        if (recording.value) {
+            do {
+                withFrameNanos { }
+            } while (recording.value && currentCovered.value())
+            if (recording.value) mirrorReady = true
+        } else {
+            mirrorReady = false
+        }
+    }
 
     Box(modifier.fillMaxSize().clipToBounds()) {
         // 实时内容：形变中只录进 liveLayer、不直接画；空闲时直接画
@@ -87,13 +105,25 @@ fun LiveMirroredMorphBackdrop(
                 .fillMaxSize()
                 .drawWithContent {
                     if (recording.value) {
-                        liveLayer.record { this@drawWithContent.drawContent() }
+                        if (!covered()) {
+                            liveLayer.record { this@drawWithContent.drawContent() }
+                            if (!mirrorReady) drawContent()
+                        }
                     } else {
                         drawContent()
                     }
                 },
         ) {
-            content()
+            // 形变期间给实时内容套一层离屏合成层：内容没变时复用栅格结果，
+            // 镜像平铺只重放这一张纹理，不再每帧重放主页完整绘制命令；内容变化会正常失效重录。
+            val cachedLayer = if (recording.value) {
+                Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            } else {
+                Modifier
+            }
+            Box(modifier = Modifier.fillMaxSize().then(cachedLayer)) {
+                content()
+            }
         }
 
         // 整屏模糊 + 3×3 镜像平铺：只读进度，不触发组合/布局
@@ -106,13 +136,14 @@ fun LiveMirroredMorphBackdrop(
                     transformOrigin = TransformOrigin(0f, 0f)
                     // 半径按缓冲尺寸折算，放大后视觉半径与整屏一致
                     val radius = blurRadiusPx() * resolution
-                    renderEffect = if (radius > 0.01f && effectSupported) {
+                    renderEffect = if (!covered() && radius > 0.01f && effectSupported) {
                         BlurEffect(null, radius, radius, TileMode.Clamp)
                     } else {
                         null
                     }
                 },
         ) {
+            if (covered() || !mirrorReady) return@Canvas
             val factor = shrink().coerceIn(0f, 1f)
             val radius = blurRadiusPx()
             if (factor >= 0.999f && radius <= 0.01f) return@Canvas
@@ -172,10 +203,14 @@ fun LiveMirroredMorphBackdrop(
             }
         }
 
-        // 压暗：始终全屏、独立于缩放/模糊层，只在绘制期读进度
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val alpha = dimAlpha()
-            if (alpha > 0.001f) drawRect(dimColor.copy(alpha = alpha.coerceIn(0f, 1f)))
+        // 压暗：始终全屏、独立于缩放/模糊层，只在绘制期读进度。
+        // 必须独占一层：进度逐帧变化若落在根图层上，会把上面被录制的实时页面整棵重录一遍。
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = if (covered()) 0f else dimAlpha().coerceIn(0f, 1f) },
+        ) {
+            if (!covered()) drawRect(dimColor)
         }
     }
 }
@@ -216,6 +251,7 @@ fun LiveMirroredMorphBackdrop(
         backgroundColor = resolvedBackground,
         dimAlpha = { morph.state.value.bgAlpha.morphDimAlpha(isDark, dimLightMax) },
         dimColor = resolvedDimColor,
+        covered = { morph.opaqueCovered.value },
         content = content,
     )
 }

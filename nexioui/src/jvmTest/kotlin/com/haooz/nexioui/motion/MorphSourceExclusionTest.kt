@@ -299,10 +299,12 @@ class MorphSourceExclusionTest {
         ensureSkikoBackend()
         val contentDraws = intArrayOf(0)
         var shrink by mutableFloatStateOf(0.9f)
+        var dim by mutableFloatStateOf(0.1f)
         setContent {
             LiveMirroredMorphBackdrop(
                 shrink = { shrink },
                 blurRadiusPx = { 0f },
+                dimAlpha = { dim },
                 backgroundColor = Color.Black,
             ) {
                 Box(
@@ -317,11 +319,18 @@ class MorphSourceExclusionTest {
         val initial = contentDraws[0]
         assertTrue(initial > 0)
 
-        runOnIdle { shrink = 0.8f }
+        // 压暗进度也逐帧变化时，压暗层必须独占图层，不能把根图层里的实时内容带着一起重录。
+        runOnIdle {
+            shrink = 0.8f
+            dim = 0.5f
+        }
         waitForIdle()
-        assertEquals(initial, contentDraws[0], "仍在动画区间时只更新图层变换，不重录内容")
+        assertEquals(initial, contentDraws[0], "仍在动画区间时只更新图层变换与压暗，不重录内容")
 
-        runOnIdle { shrink = 1f }
+        runOnIdle {
+            shrink = 1f
+            dim = 0f
+        }
         waitForIdle()
         assertTrue(contentDraws[0] > initial, "回到空闲态后恢复直接绘制")
     }

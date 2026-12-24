@@ -585,6 +585,8 @@ class MorphTransition internal constructor(
     /** 协调器监听续开的入口。 */
     internal var reopenListener: (() -> Unit)? = null
 
+    internal val opaqueCovered = mutableStateOf(false)
+
     /** 当前是否处于可续开的退出动画中。 */
     val canReopen: Boolean get() = canReopenProvider()
     /** 更高层并行形变的模糊进度。 */

@@ -378,7 +378,7 @@ private fun BlurBottomSheetContent(
                 .imePadding()
                 .clip(sheetShape)
                 .then(if (glassSheet) Modifier else Modifier.background(sheetBgColor))
-                .sheetRimHighlight(isDark, 36.dp)
+                //.sheetRimHighlight(isDark, 36.dp)
                 .consumeWindowInsets(PaddingValues(horizontal = horizontalGap))
                 .pointerInput(Unit) {
                     // 消费空白处点击，防止穿透到背景层触发关闭。

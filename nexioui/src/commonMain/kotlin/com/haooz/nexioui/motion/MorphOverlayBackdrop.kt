@@ -4,9 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
@@ -75,20 +78,22 @@ fun Modifier.morphPage(
         }
 }
 
-/** 按形变进度整页淡入淡出；完全显示时不多套图层。 */
-fun Modifier.morphContentAlpha(morph: MorphTransition): Modifier = drawWithContent {
-    val alpha = morph.state.value.contentAlpha
-    when {
-        alpha <= 0f -> Unit
-        alpha >= 1f -> drawContent()
-        else -> {
-            val canvas = drawContext.canvas
-            canvas.saveLayer(
-                Rect(0f, 0f, size.width, size.height),
-                Paint().apply { this.alpha = alpha },
-            )
-            drawContent()
-            canvas.restore()
+/** 按形变进度整页淡入淡出；完全显示时不多套图层，淡入淡出期间复用 Paint 与边界矩形。 */
+fun Modifier.morphContentAlpha(morph: MorphTransition): Modifier = drawWithCache {
+    val paint = Paint()
+    val bounds = Rect(0f, 0f, size.width, size.height)
+    onDrawWithContent {
+        val alpha = morph.state.value.contentAlpha
+        when {
+            alpha <= 0f -> Unit
+            alpha >= 1f -> drawContent()
+            else -> {
+                paint.alpha = alpha
+                val canvas = drawContext.canvas
+                canvas.saveLayer(bounds, paint)
+                drawContent()
+                canvas.restore()
+            }
         }
     }
 }
@@ -115,6 +120,19 @@ fun MorphOverlayPage(
         NexioTheme.colorScheme.surface
     } else {
         backgroundColor
+    }
+    // 不透明底 + 完全展开且内容已全显：整页盖住屏幕，底下的实时模糊背景可以停画。
+    val coversScreen = remember(morph, resolvedBackground) {
+        derivedStateOf {
+            resolvedBackground.alpha >= 0.999f &&
+                morph.state.value.progress >= 1f &&
+                morph.state.value.contentAlpha >= 1f
+        }
+    }
+    // 组合阶段直接写入：状态只在 true/false 翻转时通知绘制层，且赶在当帧绘制前生效。
+    morph.opaqueCovered.value = coversScreen.value
+    DisposableEffect(morph) {
+        onDispose { morph.opaqueCovered.value = false }
     }
     val pageModifier = Modifier.morphPage(morph, dimColor, dimLightMax, overlayBlurDp)
     val surfaceModifier = if (snapshot != null && sourceShape != null) {

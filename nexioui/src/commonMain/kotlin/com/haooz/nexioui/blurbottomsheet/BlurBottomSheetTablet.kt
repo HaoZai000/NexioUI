@@ -308,8 +308,7 @@ private fun BlurBottomSheetTabletContent(
                 .then(if (isBottomAligned) Modifier.padding(bottom = 20.dp) else Modifier)
                 .clip(sheetShape)
                 .then(if (glassSheet) Modifier else Modifier.background(sheetBgColor))
-                .sheetRimHighlight(isDark, 38.dp)
-                // 居中窄条已与窗口边缘留有水平间距。
+                //.sheetRimHighlight(isDark, 38.dp)
                 .consumeWindowInsets(PaddingValues(horizontal = horizontalGap))
                 .pointerInput(Unit) {
                     // 消费弹窗空白处的点击，防止穿透到背景层触发关闭。

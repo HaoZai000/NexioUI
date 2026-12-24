@@ -2,6 +2,18 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.1.18] - 2026-12-24
+
+### 修复
+
+- **并行动画退出淡出**：`MorphParticipant` 新增 `visibility`（对应 `exitFadeAlpha`），并行聚合的背景缩放、模糊、压暗以及上层 `aboveBlur` / `aboveDim` 按可见度折算。上层 morph 退出淡出时，下层不再保持满强度模糊/压暗并在卸载时突然跳变；`exitFade = false` 时行为与之前一致。
+- **形变快照圆角白边与拉丝**：`morphSnapshotBackground` 改为快照固定在底层（`snapshotAlpha` 恒为 1），页面内容整体按进度淡入淡出，淡入淡出窗口为 `progress 0.2 ~ 0.6`（中心 0.4）。底部像素拉伸重写为沿 G2 底部轮廓（直边 + 圆角）精确求边界、沿法线内收 `2px` 取整圈像素环再纵向拉伸；快照与拉伸带改为拉伸带垫底、快照按 G2 路径覆盖，消除圆角重合裁剪的透底白边和左右边缘采到抗锯齿白底的竖丝。
+
+### 变更
+
+- **玻璃弹层表面**：`BlurBottomSheet` / `BlurBottomSheetTablet` 的 `sheetGlassLayer` 移除 SoftGlass live shader 与单独圆角参数，改为采样层模糊 + `surfaceColor` 磨砂底膜并铺不透明采样底，降低弹层玻璃绘制开销。
+- `MorphAnimState` 保留 `contentAlpha` 并恢复整页淡入淡出；`AGENT.md` 同步说明。
+
 ## [0.1.17] - 2026-12-24
 
 ### 构建

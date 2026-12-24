@@ -61,11 +61,13 @@ fun LiveMirroredMorphBackdrop(
             currentShrink.value() < 0.999f || currentBlurRadius.value() > 0.01f
         }
     }
-    // 形变期间只隐藏参与本次形变的源卡片
+    // 形变期间只隐藏参与本次形变的源卡片；布尔值不变时不逐帧触发收集。
     val exclusions = LocalMorphSourceExclusions.current
+    val currentHideSources = rememberUpdatedState(hideSources)
+    val hideActive = remember { derivedStateOf { currentHideSources.value() } }
     val hideOwner = remember { Any() }
     LaunchedEffect(exclusions, sourceIds) {
-        snapshotFlow { hideSources() }
+        snapshotFlow { hideActive.value }
             .distinctUntilChanged()
             .collect { active ->
                 if (active) exclusions.setHiddenSources(hideOwner, sourceIds)

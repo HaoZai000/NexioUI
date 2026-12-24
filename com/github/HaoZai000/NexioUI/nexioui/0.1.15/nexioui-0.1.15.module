@@ -1,0 +1,354 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.github.HaoZai000.NexioUI",
+    "module": "nexioui",
+    "version": "0.1.15",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "metadataApiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.platform.type": "common"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.ui",
+          "module": "ui",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.material3",
+          "module": "material3",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "com.github.HaoZai000.SoftGlass",
+          "module": "softglass",
+          "version": {
+            "requires": "0.1.11"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "androidx.navigationevent",
+          "module": "navigationevent-compose",
+          "version": {
+            "requires": "1.1.2"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.11.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-datetime",
+          "version": {
+            "requires": "0.8.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "nexioui-metadata-0.1.15.jar",
+          "url": "nexioui-0.1.15.jar",
+          "size": 270341,
+          "sha512": "18435a8d97f12fc75ac09e548ff21e55a308e1ec8611ebca95d9ec07c20c2fdfef468c56be4b78c288796969567f9c5938a7ffe1863a50810065a581339d0b98",
+          "sha256": "737e69fcd47c76db34401765f04572eac6abbf99dcf119dcddfe00ec89c66d3b",
+          "sha1": "61d610a7edde7fbc7ae91e463f3d69c852e603b3",
+          "md5": "62d3724624ea8282791508ed1ab83c1b"
+        }
+      ]
+    },
+    {
+      "name": "metadataSourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.platform.type": "common"
+      },
+      "files": [
+        {
+          "name": "nexioui-kotlin-0.1.15-sources.jar",
+          "url": "nexioui-0.1.15-sources.jar",
+          "size": 1147698,
+          "sha512": "b5018ae4e5b3331d80444701f92005e093aceb524d180c8d0b72f4d0f4f6124fa215359b7b0f689839a8286b36fe831b88b0836a8107cb041848851d6c404fb0",
+          "sha256": "1f2017e72f628a6fba6ff3b179babf4bb9ea90a6d41895a36896189e26ba547c",
+          "sha1": "a7ae1f895cce308d8c9d8d28d6449bfffe27f2a0",
+          "md5": "99a55eb52f672bf04507a1ace756ab0b"
+        }
+      ]
+    },
+    {
+      "name": "androidApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "available-at": {
+        "url": "../../nexioui-android/0.1.15/nexioui-android-0.1.15.module",
+        "group": "com.github.HaoZai000.NexioUI",
+        "module": "nexioui-android",
+        "version": "0.1.15"
+      }
+    },
+    {
+      "name": "androidRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "available-at": {
+        "url": "../../nexioui-android/0.1.15/nexioui-android-0.1.15.module",
+        "group": "com.github.HaoZai000.NexioUI",
+        "module": "nexioui-android",
+        "version": "0.1.15"
+      }
+    },
+    {
+      "name": "androidSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "available-at": {
+        "url": "../../nexioui-android/0.1.15/nexioui-android-0.1.15.module",
+        "group": "com.github.HaoZai000.NexioUI",
+        "module": "nexioui-android",
+        "version": "0.1.15"
+      }
+    },
+    {
+      "name": "iosArm64ApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../nexioui-iosarm64/0.1.15/nexioui-iosarm64-0.1.15.module",
+        "group": "com.github.HaoZai000.NexioUI",
+        "module": "nexioui-iosarm64",
+        "version": "0.1.15"
+      }
+    },
+    {
+      "name": "iosArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../nexioui-iosarm64/0.1.15/nexioui-iosarm64-0.1.15.module",
+        "group": "com.github.HaoZai000.NexioUI",
+        "module": "nexioui-iosarm64",
+        "version": "0.1.15"
+      }
+    },
+    {
+      "name": "iosArm64ResourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.libraryelements": "kotlin-multiplatformresources",
+        "org.gradle.usage": "kotlin-multiplatformresources",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../nexioui-iosarm64/0.1.15/nexioui-iosarm64-0.1.15.module",
+        "group": "com.github.HaoZai000.NexioUI",
+        "module": "nexioui-iosarm64",
+        "version": "0.1.15"
+      }
+    },
+    {
+      "name": "iosArm64MetadataElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../nexioui-iosarm64/0.1.15/nexioui-iosarm64-0.1.15.module",
+        "group": "com.github.HaoZai000.NexioUI",
+        "module": "nexioui-iosarm64",
+        "version": "0.1.15"
+      }
+    },
+    {
+      "name": "iosSimulatorArm64ApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../nexioui-iossimulatorarm64/0.1.15/nexioui-iossimulatorarm64-0.1.15.module",
+        "group": "com.github.HaoZai000.NexioUI",
+        "module": "nexioui-iossimulatorarm64",
+        "version": "0.1.15"
+      }
+    },
+    {
+      "name": "iosSimulatorArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../nexioui-iossimulatorarm64/0.1.15/nexioui-iossimulatorarm64-0.1.15.module",
+        "group": "com.github.HaoZai000.NexioUI",
+        "module": "nexioui-iossimulatorarm64",
+        "version": "0.1.15"
+      }
+    },
+    {
+      "name": "iosSimulatorArm64ResourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.libraryelements": "kotlin-multiplatformresources",
+        "org.gradle.usage": "kotlin-multiplatformresources",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../nexioui-iossimulatorarm64/0.1.15/nexioui-iossimulatorarm64-0.1.15.module",
+        "group": "com.github.HaoZai000.NexioUI",
+        "module": "nexioui-iossimulatorarm64",
+        "version": "0.1.15"
+      }
+    },
+    {
+      "name": "iosSimulatorArm64MetadataElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../nexioui-iossimulatorarm64/0.1.15/nexioui-iossimulatorarm64-0.1.15.module",
+        "group": "com.github.HaoZai000.NexioUI",
+        "module": "nexioui-iossimulatorarm64",
+        "version": "0.1.15"
+      }
+    },
+    {
+      "name": "jvmApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "available-at": {
+        "url": "../../nexioui-jvm/0.1.15/nexioui-jvm-0.1.15.module",
+        "group": "com.github.HaoZai000.NexioUI",
+        "module": "nexioui-jvm",
+        "version": "0.1.15"
+      }
+    },
+    {
+      "name": "jvmRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "available-at": {
+        "url": "../../nexioui-jvm/0.1.15/nexioui-jvm-0.1.15.module",
+        "group": "com.github.HaoZai000.NexioUI",
+        "module": "nexioui-jvm",
+        "version": "0.1.15"
+      }
+    },
+    {
+      "name": "jvmSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "available-at": {
+        "url": "../../nexioui-jvm/0.1.15/nexioui-jvm-0.1.15.module",
+        "group": "com.github.HaoZai000.NexioUI",
+        "module": "nexioui-jvm",
+        "version": "0.1.15"
+      }
+    }
+  ]
+}

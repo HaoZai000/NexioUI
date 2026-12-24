@@ -24,5 +24,5 @@ dependencyResolutionManagement {
 
 坐标与 JitPack 一致：
 
-- `com.github.HaoZai000.NexioUI:nexioui:0.1.14`（本仓库含全部变体：android / jvm / iosArm64 / iosSimulatorArm64）
+- `com.github.HaoZai000.NexioUI:nexioui:0.1.15`（本仓库含全部变体：android / jvm / iosArm64 / iosSimulatorArm64）
 - `com.github.HaoZai000.SoftGlass:softglass:0.1.12`（同上；NexioUI 的传递依赖直接命中这里）

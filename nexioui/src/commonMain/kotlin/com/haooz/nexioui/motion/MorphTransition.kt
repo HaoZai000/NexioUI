@@ -89,10 +89,9 @@ private const val MIN_PROGRESS = 0.001f
 /** 胶囊圆角过渡到屏幕圆角的进度终点。 */
 private const val HOLD_RADIUS_END_PROGRESS = 0.7f
 
-/** 快照先淡出，内容后淡入。 */
-private const val SNAPSHOT_ALPHA_STEPS = 3f
-private const val CONTENT_ALPHA_START = 0.1f
-private const val CONTENT_ALPHA_SPAN = 0.5f
+/** 快照固定在底层，页面内容在 progress 0.4 附近淡入淡出。 */
+internal const val CONTENT_ALPHA_START = 0.2f
+internal const val CONTENT_ALPHA_SPAN = 0.4f
 
 /** 纵向跟手的阻尼与饱和。 */
 private const val FOLLOW_Y_DAMPING = 0.65f
@@ -328,7 +327,7 @@ private fun gestureAnchorFade(scale: Float, frozenScale: Float): Float =
 /** 将 [MorphFrame] 求解为 [MorphAnimState]；纯函数。 */
 internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
     if (!(cardWidth > 0f && cardHeight > 0f && screenWidth > 0f)) {
-        return@with MorphAnimState(0f, 0f, 1f, 0f, 0f, 1f, screenHeight, 1f, 0f, 0.5f)
+        return@with MorphAnimState(0f, 1f, 1f, 0f, 0f, 1f, screenHeight, 1f, 0f, 0.5f)
     }
 
     val p = progress
@@ -337,7 +336,7 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
     } else {
         (p * MORPH_BACKGROUND_DIM).coerceIn(0f, MORPH_BACKGROUND_DIM)
     }
-    val snapshotAlpha = (1f - p * SNAPSHOT_ALPHA_STEPS).coerceIn(0f, 1f)
+    val snapshotAlpha = 1f
     val contentAlpha = ((p - CONTENT_ALPHA_START) / CONTENT_ALPHA_SPAN).coerceIn(0f, 1f)
 
     val hold = (if (closing && !midOpen) exitHold else openHold)
@@ -1208,6 +1207,7 @@ fun rememberMorphTransition(
         rawDim = { rawAnimState.value.bgAlpha },
         rawState = rawAnimState,
         baseSourceScale = { sourceScaleState.value() },
+        visibility = { exitFadeAlphaState.floatValue },
     )
     val participant = participation.participant
     val animState = participation.state
@@ -1292,6 +1292,7 @@ internal fun rememberMorphParticipation(
     rawDim: () -> Float,
     rawState: State<MorphAnimState>,
     baseSourceScale: () -> Float,
+    visibility: () -> Float = { 1f },
     contributesWhenInactive: Boolean = false,
 ): MorphParticipation {
     val participant = remember {
@@ -1301,6 +1302,7 @@ internal fun rememberMorphParticipation(
             rawScale = rawScale,
             rawBlur = rawBlur,
             rawDim = rawDim,
+            visibility = visibility,
             contributesWhenInactive = contributesWhenInactive,
         )
     }

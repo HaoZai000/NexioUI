@@ -73,12 +73,12 @@ fun Modifier.morphPage(
         }
 }
 
-/** 按形变进度淡入页面内容。 */
+/** 按形变进度整页淡入淡出。 */
 fun Modifier.morphContentAlpha(morph: MorphTransition): Modifier =
     graphicsLayer { alpha = morph.state.value.contentAlpha }
 
 /**
- * 标准形变页容器：应用 [morphPage]、可选快照贴底、内容淡入与退出命中隔离。
+ * 标准形变页容器：应用 [morphPage]、可选快照底、页面整体淡入淡出与退出命中隔离。
  *
  * [snapshot] 与 [sourceShape] 同时提供时用快照铺底，否则只铺 [backgroundColor]。
  */

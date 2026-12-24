@@ -421,7 +421,7 @@ class MorphSourceExclusions {
         for (i in participants.indices) {
             val other = participants[i]
             if (other === self || !other.contributesToBackdrop()) continue
-            val value = other.rawScale()
+            val value = other.effectiveScale()
             if (value < best) best = value
         }
         return best
@@ -432,7 +432,7 @@ class MorphSourceExclusions {
         for (i in participants.indices) {
             val other = participants[i]
             if (other === self || !other.contributesToBackdrop()) continue
-            val value = other.rawBlur()
+            val value = other.effectiveBlur()
             if (value > best) best = value
         }
         return best
@@ -443,7 +443,7 @@ class MorphSourceExclusions {
         for (i in participants.indices) {
             val other = participants[i]
             if (other === self || !other.contributesToBackdrop()) continue
-            val value = other.rawDim()
+            val value = other.effectiveDim()
             if (value > best) best = value
         }
         return best
@@ -455,7 +455,7 @@ class MorphSourceExclusions {
         for (i in participants.indices) {
             val other = participants[i]
             if (other === self || !other.contributesToBackdrop()) continue
-            val value = other.rawScale()
+            val value = other.effectiveScale()
             if (value < best) best = value
         }
         return best
@@ -467,7 +467,7 @@ class MorphSourceExclusions {
         for (i in participants.indices) {
             val other = participants[i]
             if (other.order <= self.order || !other.isActive()) continue
-            val value = other.rawBlur()
+            val value = other.effectiveBlur()
             if (value > best) best = value
         }
         return best
@@ -479,7 +479,7 @@ class MorphSourceExclusions {
         for (i in participants.indices) {
             val other = participants[i]
             if (other.order <= self.order || !other.isActive()) continue
-            val value = other.rawDim()
+            val value = other.effectiveDim()
             if (value > best) best = value
         }
         return best
@@ -524,6 +524,8 @@ internal class MorphParticipant(
     val rawScale: () -> Float,
     val rawBlur: () -> Float,
     val rawDim: () -> Float,
+    /** 层可见度（0..1）：退出淡出期间按比例削弱本层对聚合背景的影响。 */
+    val visibility: () -> Float = { 1f },
     /** 落定后是否继续参与背景聚合。 */
     val contributesWhenInactive: Boolean = false,
 ) {
@@ -534,6 +536,14 @@ internal class MorphParticipant(
         internal set(value) { orderState.longValue = value }
 
     fun contributesToBackdrop(): Boolean = isActive() || contributesWhenInactive
+
+    private fun visible(): Float = visibility().coerceIn(0f, 1f)
+
+    fun effectiveScale(): Float = 1f + (rawScale() - 1f) * visible()
+
+    fun effectiveBlur(): Float = rawBlur() * visible()
+
+    fun effectiveDim(): Float = rawDim() * visible()
 }
 
 /** 未提供局部集合时使用的共享实例。 */

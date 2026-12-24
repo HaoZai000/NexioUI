@@ -1063,7 +1063,7 @@ if (target != null) {
 
 - 生命周期：保持 `morph` 常驻，用 `autoStart = target != null` 放行；`sourceIds` 只在浮层存在期间非空，`target`/浮层必须在 `onBack` 回调里再清。
 - 退出交接：按退出总进度（含弹簧回弹收敛）驱动，默认开启；进度达到 86% 后恢复源卡绘制，并在余下进度内把 `morphPage` 整层从 1 淡出到 0，淡出时长随实际动画时长变化，不额外拉长总时长。最后才调用 `onBack` 供宿主卸载浮层。传 `exitFade = false` 可关闭末段淡出（源卡保持隐藏到浮层卸载）。自定义根只要用 `morphPage` / `MorphOverlayPage` 即自动生效，手动 `morphClip` 根需自行应用 `morph.exitFadeAlpha`，在 `morphPage` 外单独绘制的阴影/装饰也需乘 `morph.exitFadeAlpha`。`rememberDrivenMorphTransition` 由调用方管理生命周期，不自动执行这段淡出。
-- `MorphOverlayPage` 已包含 `morphPage(morph)`、`morphSnapshotBackground`、`morphContentAlpha(morph)` 与 `ExitPassthrough`。自定义层级时按顺序组合：`Modifier.fillMaxSize().morphPage(morph)` + 页面内容层 `.morphContentAlpha(morph)`，退出冻结包 `MorphExitFreeze(morph)` 或 `ExitPassthrough`。
+- `MorphOverlayPage` 已包含 `morphPage(morph)`、`morphSnapshotBackground`、`morphContentAlpha(morph)` 与 `ExitPassthrough`。自定义层级时按顺序组合：`Modifier.fillMaxSize().morphPage(morph)` + 页面内容层 `.morphContentAlpha(morph)`，退出冻结包 `MorphExitFreeze(morph)` 或 `ExitPassthrough`。快照固定在底层（alpha 恒为 1），整个页面内容层按进度淡入淡出。
 - `MorphAnimState` 字段：`bgAlpha`、`snapshotAlpha`、`contentAlpha`、`scale`、`translationX/Y`、`clipBottom`、`progress`、`gesture`、`anchorX`、`hold`。**别自己算缩放**，全读它。
 - `openHold` / `exitHold` 启用「保持段」：圆角按胶囊口径取（半径 = 可见短边一半），宽度夹到不超过高，因此形状只会是竖胶囊或圆；高度长过屏宽后自动回落整宽。不传或传 0 是普通圆角插值。
 - 退出用 `morph.close()`；需要「先播完再回调」传 `morph.close { after() }`。
@@ -1383,7 +1383,7 @@ OverlayDialog(
 | `topappbar` | `CollapsibleTopAppBar` / `rememberSharedScrollBehavior` / `Modifier.scrollEdge` / `topBarContentTopPadding` | 三件套 |
 | `topbarmaterial` | `rememberTopBarMaterialState` | 材质随滚动显隐 |
 | `progressiveblurtopbar` | `ProgressiveBlurTopBar` | 全屏内容页 |
-| `motion` | `rememberMorphTransition` / `rememberDrivenMorphTransition` / `rememberParallelMorphCoordinator` / `MorphSourceKey` / `morphSourceExclusion` / `rememberMorphSourceRegistration` / `morphSource` / `morphPage` / `morphContentAlpha` / `MorphOverlayPage` / `morphAboveBackdrop` / `morphClip` / `morphSnapshotBackground` / `LiveMirroredMorphBackdrop` / `rememberMorphSourceExclusions` / `resumeOnCurve*` / `arcBend` | 形变、自动并行、实时镜像背景、覆盖层模糊压暗、源几何/排除、快照背景与曲线 |
+| `motion` | `rememberMorphTransition` / `rememberDrivenMorphTransition` / `rememberParallelMorphCoordinator` / `MorphSourceKey` / `morphSourceExclusion` / `rememberMorphSourceRegistration` / `morphSource` / `morphPage` / `MorphOverlayPage` / `morphAboveBackdrop` / `morphClip` / `morphSnapshotBackground` / `LiveMirroredMorphBackdrop` / `rememberMorphSourceExclusions` / `resumeOnCurve*` / `arcBend` | 形变、自动并行、实时镜像背景、覆盖层模糊压暗、源几何/排除、快照背景与曲线 |
 | `anim` | `folmeSpring(damping, response)` | 唯一弹簧工厂 |
 | `scrolledge` / `overscroll` / `scrollhaptic` | `Modifier.scrollEdge` / `overScroll*` / `scrollEndHaptic` | 挂滚动容器 |
 | `background` | `BgEffectBackground` / `BgEffectBackgroundWithPreset` / `BgEffectConfig` | `dynamicBackground` 接可见性 |

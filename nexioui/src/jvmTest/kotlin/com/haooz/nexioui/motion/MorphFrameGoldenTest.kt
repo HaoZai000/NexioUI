@@ -218,7 +218,7 @@ private fun clipFields(state: MorphAnimState): List<Float> {
     }
 }
 
-private const val GOLDEN_SOLVE = 5243751019055402341L
-private const val GOLDEN_OTHER = 4562840789516491621L
+private const val GOLDEN_SOLVE = -2065978412055032475L
+private const val GOLDEN_OTHER = 2891443940913584997L
 private const val GOLDEN_CLIP = -4317466628296185556L
-private const val GOLDEN_CLOSE_Y = 7606229171440420843L
+private const val GOLDEN_CLOSE_Y = -647828035155359253L

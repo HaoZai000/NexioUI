@@ -411,8 +411,8 @@ private fun BlurBottomSheetTabletContent(
                                 if (glassSheet) {
                                     Modifier.sheetGlassLayer(
                                         shape = sheetShape,
-                                        cornerRadius = 38.dp,
                                         backdrop = sheetSurfaceBackdrop,
+                                        surfaceColor = sheetBgColor,
                                     )
                                 } else {
                                     Modifier

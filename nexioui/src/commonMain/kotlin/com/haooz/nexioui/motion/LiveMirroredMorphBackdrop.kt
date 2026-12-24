@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
@@ -66,15 +67,16 @@ fun LiveMirroredMorphBackdrop(
     val currentHideSources = rememberUpdatedState(hideSources)
     val hideActive = remember { derivedStateOf { currentHideSources.value() } }
     val hideOwner = remember { Any() }
-    LaunchedEffect(exclusions, sourceIds) {
-        snapshotFlow { hideActive.value }
+    val currentSourceIds by rememberUpdatedState(sourceIds)
+    LaunchedEffect(exclusions, hideOwner) {
+        snapshotFlow { hideActive.value to currentSourceIds }
             .distinctUntilChanged()
-            .collect { active ->
-                if (active) exclusions.setHiddenSources(hideOwner, sourceIds)
+            .collect { [active, ids] ->
+                if (active) exclusions.setHiddenSources(hideOwner, ids)
                 else exclusions.clearHiddenSources(hideOwner)
             }
     }
-    DisposableEffect(exclusions, sourceIds) {
+    DisposableEffect(exclusions, hideOwner) {
         onDispose { exclusions.clearHiddenSources(hideOwner) }
     }
 

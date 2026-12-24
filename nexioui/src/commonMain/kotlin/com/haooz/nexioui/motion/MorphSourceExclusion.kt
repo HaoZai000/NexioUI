@@ -58,17 +58,38 @@ class MorphSourceRegistration internal constructor(
     val keys: Set<MorphSourceKey>,
 ) {
     private var coordinates: LayoutCoordinates? = null
+    private var rootCoordinates: LayoutCoordinates? = null
     private var lastRect: Rect? = null
     private var lastVisibleRect: Rect? = null
 
     /** 绑定节点的布局坐标。 */
     fun updateCoordinates(coords: LayoutCoordinates) {
+        if (coordinates !== coords) rootCoordinates = null
         coordinates = coords
     }
 
     /** 解除坐标绑定，保留最后可见矩形作为兜底。 */
     fun detach() {
         coordinates = null
+        rootCoordinates = null
+    }
+
+    /** 缓存的根坐标：节点未重新放置时不逐帧回溯父链。 */
+    private fun root(): LayoutCoordinates? {
+        val cached = rootCoordinates
+        if (cached != null && cached.isAttached) return cached
+        val root = runCatching { coordinates?.takeIf { it.isAttached }?.findRootCoordinates() }.getOrNull()
+        rootCoordinates = root
+        return root
+    }
+
+    /** 根视口矩形，尺寸随布局实时读取。 */
+    private fun rootViewport(): Rect? {
+        val root = root() ?: return null
+        val width = root.size.width.toFloat()
+        val height = root.size.height.toFloat()
+        if (!(width > 0f && height > 0f)) return null
+        return Rect(0f, 0f, width, height)
     }
 
     /** 根坐标矩形；完全离开视口后返回最后可见位置。 */
@@ -78,7 +99,7 @@ class MorphSourceRegistration internal constructor(
             val live = coords.rootRect()
             if (live != null) {
                 lastRect = live
-                val vp = viewport ?: coords.rootViewport()
+                val vp = viewport ?: rootViewport()
                 if (vp == null || !vp.isUsable()) {
                     if (viewport == null) lastVisibleRect = live
                     return live
@@ -97,7 +118,7 @@ class MorphSourceRegistration internal constructor(
         val coords = coordinates ?: return false
         if (!coords.isAttached) return false
         val live = coords.rootRect() ?: return false
-        val vp = viewport ?: coords.rootViewport() ?: return true
+        val vp = viewport ?: rootViewport() ?: return true
         return !vp.isUsable() || live.overlaps(vp)
     }
 }
@@ -109,14 +130,6 @@ private fun LayoutCoordinates.rootRect(): Rect? {
     if (!(w > 0f && h > 0f) || !origin.x.isFinite() || !origin.y.isFinite()) return null
     val rect = Rect(origin.x, origin.y, origin.x + w, origin.y + h)
     return rect.takeIf { it.isUsable() }
-}
-
-private fun LayoutCoordinates.rootViewport(): Rect? {
-    val root = runCatching { findRootCoordinates() }.getOrNull() ?: return null
-    val width = root.size.width.toFloat()
-    val height = root.size.height.toFloat()
-    if (!(width > 0f && height > 0f)) return null
-    return Rect(0f, 0f, width, height)
 }
 
 private fun Rect.isUsable(): Boolean = width > 0f && height > 0f && isFinite
@@ -199,6 +212,9 @@ class MorphSourceExclusions {
     /** 源标识到实时几何注册的映射，同一源可有多个并存实例。 */
     private val sources = mutableMapOf<MorphSourceKey, MutableList<MorphSourceRegistration>>()
 
+    /** 按源 id 的二级索引：无作用域查询免去逐帧全表扫描。 */
+    private val sourcesById = mutableMapOf<Any, MutableList<MorphSourceRegistration>>()
+
     /** 节点离开组合后保留的矩形。 */
     private val detachedSourceBounds = mutableMapOf<MorphSourceKey, Rect>()
 
@@ -206,11 +222,9 @@ class MorphSourceExclusions {
     private val participants = mutableStateListOf<MorphParticipant>()
     private var nextParticipantOrder = 0L
 
-    /** 当前绘制是否跳过该源。 */
-    fun isExcluded(id: Any): Boolean {
-        val key = id.toMorphSourceKey()
-        return excluded.matches(key) || hiddenIds.matches(key)
-    }
+    /** 已持有 [MorphSourceKey] 时免去每帧拆箱分配。 */
+    internal fun isExcludedKey(key: MorphSourceKey): Boolean =
+        excluded.matches(key) || hiddenIds.matches(key)
 
     internal fun register(node: MorphSourceExclusionNode) {
         nodes.add(node)
@@ -224,6 +238,7 @@ class MorphSourceExclusions {
         for (key in registration.keys) {
             detachedSourceBounds.remove(key)
             sources.getOrPut(key) { mutableListOf() } += registration
+            sourcesById.getOrPut(key.id) { mutableListOf() } += registration
         }
     }
 
@@ -233,6 +248,10 @@ class MorphSourceExclusions {
             sources[key]?.let { list ->
                 list -= registration
                 if (list.isEmpty()) sources.remove(key)
+            }
+            sourcesById[key.id]?.let { list ->
+                list -= registration
+                if (list.isEmpty()) sourcesById.remove(key.id)
             }
             if (fallback != null && fallback.isUsable()) detachedSourceBounds[key] = fallback
         }
@@ -253,32 +272,26 @@ class MorphSourceExclusions {
                 pickSourceBounds(list, viewport, near)
             }
         }
-        var single: MorphSourceRegistration? = null
-        var multiple = false
-        for ((registered, list) in sources) {
-            if (registered.id != target.id) continue
-            for (i in list.indices) {
-                val candidate = list[i]
-                if (single == null) {
-                    single = candidate
-                } else if (single !== candidate) {
-                    multiple = true
-                    break
-                }
-            }
-            if (multiple) break
-        }
-        if (!multiple) {
-            single?.let { return it.boundsInRoot(viewport) }
+        val list = sourcesById[target.id]
+        if (list.isNullOrEmpty()) {
             return detachedSourceBounds.entries.firstOrNull { it.key.id == target.id }?.value
         }
-        val all = ArrayList<MorphSourceRegistration>(2)
-        for ((registered, list) in sources) {
-            if (registered.id != target.id) continue
-            for (i in list.indices) {
-                val candidate = list[i]
-                if (all.none { it === candidate }) all += candidate
+        var single: MorphSourceRegistration? = null
+        var multiple = false
+        for (i in list.indices) {
+            val candidate = list[i]
+            if (single == null) {
+                single = candidate
+            } else if (single !== candidate) {
+                multiple = true
+                break
             }
+        }
+        if (!multiple) return single!!.boundsInRoot(viewport)
+        val all = ArrayList<MorphSourceRegistration>(list.size)
+        for (i in list.indices) {
+            val candidate = list[i]
+            if (all.none { it === candidate }) all += candidate
         }
         return pickSourceBounds(all, viewport, near)
     }
@@ -476,7 +489,7 @@ class MorphSourceExclusions {
     internal fun findReopenable(id: Any): MorphTransition? {
         val key = id.toMorphSourceKey()
         var found: MorphTransition? = null
-        for ((ids, morph) in morphs.values) {
+        for ([ids, morph] in morphs.values) {
             if (ids.matches(key) && morph.canReopen &&
                 (found == null || morph.layerOrder.value > found.layerOrder.value)
             ) {
@@ -641,7 +654,7 @@ internal class MorphSourceExclusionNode(
     }
 
     override fun ContentDrawScope.draw() {
-        if (!exclusions.isExcluded(key)) drawContent()
+        if (!exclusions.isExcludedKey(key)) drawContent()
     }
 
     override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {

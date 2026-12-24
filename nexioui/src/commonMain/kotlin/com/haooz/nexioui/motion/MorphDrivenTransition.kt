@@ -35,7 +35,6 @@ fun rememberDrivenMorphTransition(
     cardTop: Float,
     cardWidth: Float,
     cardHeight: Float,
-    screenWidth: Float,
     screenHeight: Float,
     screenCornerRadius: ScreenCornerRadiiPx,
     startCornerRadiusDp: Float,
@@ -135,12 +134,8 @@ fun rememberDrivenMorphTransition(
         backgroundScale = participation.backgroundScale,
         backgroundBlur = participation.backgroundBlur,
         rawBackgroundScale = rawBackgroundScaleState,
-        rawBackgroundBlur = rawBackgroundBlurState,
         layerOrder = participant.orderState,
         sourceScale = participation.sourceScale,
-        boundsProvider = {
-            resolveSourceBounds() ?: fallbackSourceRect()
-        },
         onClose = { onBeforeFinish ->
             currentOnCloseRequest()
             onBeforeFinish?.invoke()
@@ -154,8 +149,8 @@ fun rememberDrivenMorphTransition(
         aboveBackdropDimProvider = { exclusions.aboveDim(participant) },
     )
 
-    DisposableEffect(exclusions, hideOwner, sourceIds) {
-        exclusions.setHiddenSources(hideOwner, sourceIds)
+    DisposableEffect(exclusions, hideOwner) {
+        exclusions.setHiddenSources(hideOwner, currentSourceIds)
         onDispose {
             exclusions.clearHiddenSources(hideOwner)
             exclusions.unregisterMorph(hideOwner)
@@ -163,7 +158,8 @@ fun rememberDrivenMorphTransition(
         }
     }
     SideEffect {
-        exclusions.registerMorph(hideOwner, sourceIds, transition)
+        exclusions.setHiddenSources(hideOwner, currentSourceIds)
+        exclusions.registerMorph(hideOwner, currentSourceIds, transition)
         exclusions.registerParticipant(participant)
     }
     return transition

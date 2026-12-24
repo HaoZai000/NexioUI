@@ -46,6 +46,7 @@ fun Modifier.morphPage(
         .graphicsLayer {
             val progress = morph.aboveBackdropBlur()
             val radius = progress * blurPx
+            alpha = morph.exitFadeAlpha.value
             renderEffect = if (radius > 0.01f && effectSupported) {
                 BlurEffect(null, radius, radius, TileMode.Clamp)
             } else {

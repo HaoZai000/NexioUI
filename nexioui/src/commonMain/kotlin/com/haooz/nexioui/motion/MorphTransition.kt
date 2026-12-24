@@ -1,6 +1,9 @@
 package com.haooz.nexioui.motion
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.TargetBasedAnimation
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
@@ -104,6 +107,9 @@ const val HoldExitDefault = 0.2f
 const val MORPH_OPEN_MILLIS = 570
 const val MORPH_OPEN_TRANS_MILLIS = 510
 
+/** 退出总进度达到该值时开始交接淡出。 */
+private const val EXIT_FADE_START_PROGRESS = 0.86f
+
 /** 收起时背景模糊消退时长（毫秒）。 */
 const val MORPH_EXIT_BLUR_MILLIS = 320
 
@@ -136,6 +142,21 @@ private const val PREDICTIVE_BACKGROUND_FOLLOW = 0.5f
 /** 按速率倍率 [speed] 换算动画时长。 */
 private fun morphMillis(base: Int, speed: Float): Int =
     (base / speed.coerceAtLeast(0.1f)).roundToInt().coerceAtLeast(1)
+
+/** 按动画规格估算到目标 0 的总时长（含弹簧回弹收敛）。 */
+private fun settleMillis(
+    initialValue: Float,
+    initialVelocity: Float,
+    spec: AnimationSpec<Float>,
+): Int = (
+    TargetBasedAnimation(
+        animationSpec = spec,
+        typeConverter = Float.VectorConverter,
+        initialValue = initialValue,
+        targetValue = 0f,
+        initialVelocity = initialVelocity,
+    ).durationNanos / 1_000_000L
+    ).toInt().coerceAtLeast(1)
 
 /** 跟手曲线刹车起点：前 80% 线性，之后指数收敛。 */
 private const val MORPH_DRAG_TAIL = 0.8f
@@ -518,12 +539,12 @@ class MorphTransition internal constructor(
     val backgroundBlur: State<Float> = mutableStateOf(0f),
     /** 聚合前的自身背景缩放。 */
     internal val rawBackgroundScale: State<Float> = backgroundScale,
-    internal val rawBackgroundBlur: State<Float> = backgroundBlur,
     /** 层序，越大越靠上。 */
     val layerOrder: State<Long> = mutableLongStateOf(0L),
     /** 合并并行背景缩放后的实际源卡缩放。 */
     val sourceScale: State<Float> = mutableStateOf(1f),
-    private val boundsProvider: () -> Rect = { Rect.Zero },
+    /** 退出末段交接淡出透明度（1 → 0）；可在 `rememberMorphTransition` 传 `exitFade = false` 关闭。 */
+    val exitFadeAlpha: State<Float> = mutableStateOf(1f),
     private val onClose: (onBeforeFinish: (() -> Unit)?) -> Unit,
     private val onReopen: () -> Unit = {},
     private val canReopenProvider: () -> Boolean = { false },
@@ -533,8 +554,6 @@ class MorphTransition internal constructor(
     /** 协调器监听续开的入口。 */
     internal var reopenListener: (() -> Unit)? = null
 
-    /** 源卡片当前矩形（px）。 */
-    val cardBounds: Rect get() = boundsProvider()
     /** 当前是否处于可续开的退出动画中。 */
     val canReopen: Boolean get() = canReopenProvider()
     /** 更高层并行形变的模糊进度。 */
@@ -558,7 +577,7 @@ class MorphTransition internal constructor(
  * @param screenCornerRadius 屏幕物理圆角
  * @param startCornerRadiusDp 源卡片圆角（dp）
  * @param onBackStart 开始收起时回调
- * @param onBack 收起结束后回调
+ * @param onBack 退出动画与交接淡出结束后回调
  * @param interceptBack 返回被拦截时调用，返回 `true` 表示已处理
  * @param embedded 内嵌模式：直接显示全屏态，不播放动画
  * @param autoStart 为 `false` 时停在起点，由调用方放行
@@ -569,6 +588,7 @@ class MorphTransition internal constructor(
  * @param sourceScale 源卡片在当前屏幕上的缩放（1 为原始坐标）
  * @param sourceIds 源标识集合；动画期间隐藏这些源并监听点击续开
  * @param sourceBounds 源矩形覆盖；仅在需要换算到非根坐标系时提供
+ * @param exitFade 退出末段交接淡出；默认开启，传 `false` 关闭
  */
 @Composable
 fun rememberMorphTransition(
@@ -598,6 +618,8 @@ fun rememberMorphTransition(
     sourceIds: Set<Any> = emptySet(),
     /** 源卡当前矩形（px）；仅用于非根坐标系换算，默认从已登记源节点解析。 */
     sourceBounds: (() -> Rect?)? = null,
+    /** 退出末段交接淡出；默认开启，传 `false` 关闭。 */
+    exitFade: Boolean = true,
 ): MorphTransition {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -628,6 +650,10 @@ fun rememberMorphTransition(
     val animatingState = remember { mutableStateOf(false) }
     var closeJob by remember { mutableStateOf<Job?>(null) }
     var reopening by remember { mutableStateOf(false) }
+    // 退出末段交接：恢复源卡绘制并淡出整层，避免末帧层级/裁剪切换跳动。
+    var sourcesHidden by remember { mutableStateOf(true) }
+    val exitFadeAlphaState = remember { mutableFloatStateOf(1f) }
+    val hideOwner = remember { Any() }
     val followYRawHolder = remember { floatArrayOf(0f) }
     val gestureAnchorHolder = remember { floatArrayOf(0.5f) }
     val gestureClipGapHolder = remember { floatArrayOf(0f) }
@@ -670,6 +696,16 @@ fun rememberMorphTransition(
 
     var settleJob by remember { mutableStateOf<Job?>(null) }
     var handoffJob by remember { mutableStateOf<Job?>(null) }
+
+    // 直接同步排除表，避免等重组导致源卡恢复比 morph 淡出晚一帧。
+    fun setSourcesHidden(hidden: Boolean) {
+        sourcesHidden = hidden
+        if (hidden) {
+            exclusions.setHiddenSources(hideOwner, sourceIdsState.value)
+        } else {
+            exclusions.clearHiddenSources(hideOwner)
+        }
+    }
 
     /** 换解时记录上一帧几何，按差值补齐后用短动画收敛。 */
     val handoffPending = remember { booleanArrayOf(false) }
@@ -797,11 +833,38 @@ fun rememberMorphTransition(
             stiffness = EXIT_TRANS_SPRING_STIFFNESS * speed * speed,
             visibilityThreshold = EXIT_SPRING_THRESHOLD,
         )
+        val closeTotalMillis = maxOf(
+            releaseMillis,
+            morphMillis(MORPH_BACKGROUND_SCALE_EXIT_MILLIS, speed),
+            morphMillis(MORPH_EXIT_BLUR_MILLIS, speed),
+            settleMillis(animProgress.value, animProgress.velocity, exitSpec),
+            settleMillis(animTransY.value, animTransY.velocity, exitTransSpec),
+            settleMillis(scaleProgress.value, scaleProgress.velocity, exitSpec),
+        )
         closeJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             foldBackgroundFollow()
             // 手势提交保留 gestureProgress，由松手补间收回。
             if (!fromGesture && gestureProgress.value > 0f) gestureProgress.snapTo(0f)
             coroutineScope {
+                // 按退出总进度驱动交接；关闭时源卡保持隐藏到卸载。
+                if (exitFade) {
+                    launch {
+                        animate(
+                            initialValue = 0f,
+                            targetValue = 1f,
+                            animationSpec = tween(closeTotalMillis, easing = LinearEasing),
+                        ) { progress, _ ->
+                            if (progress >= EXIT_FADE_START_PROGRESS) {
+                                if (sourcesHidden) setSourcesHidden(false)
+                                val fade = ((progress - EXIT_FADE_START_PROGRESS) /
+                                    (1f - EXIT_FADE_START_PROGRESS)).coerceIn(0f, 1f)
+                                exitFadeAlphaState.floatValue = 1f - fade
+                            }
+                        }
+                        if (sourcesHidden) setSourcesHidden(false)
+                        exitFadeAlphaState.floatValue = 0f
+                    }
+                }
                 launch { gestureProgress.animateTo(0f, tween(releaseMillis)) }
                 launch {
                     backgroundScaleProgress.animateTo(
@@ -827,6 +890,10 @@ fun rememberMorphTransition(
             if (backgroundTail > 0) delay(backgroundTail.milliseconds)
             gestureMidOpen = false
             onBeforeFinish?.invoke()
+            if (exitFade) {
+                if (sourcesHidden) setSourcesHidden(false)
+                exitFadeAlphaState.floatValue = 0f
+            }
             // 必须复位 animating，否则后续 autoStart 会被拦截。
             animatingState.value = false
             closing = false
@@ -912,6 +979,8 @@ fun rememberMorphTransition(
         reopening = true
         closeJob?.cancel()
         closeJob = null
+        setSourcesHidden(true)
+        exitFadeAlphaState.floatValue = 1f
         settleJob?.cancel()
         gestureActive = false
         gestureSkipped = false
@@ -975,6 +1044,8 @@ fun rememberMorphTransition(
         closeFromGesture = false
         closing = false
         holdAnchor = false
+        setSourcesHidden(true)
+        exitFadeAlphaState.floatValue = 1f
         if (embedded) {
             scaleProgress.snapTo(1f)
             animProgress.snapTo(1f)
@@ -1123,7 +1194,6 @@ fun rememberMorphTransition(
     }
 
     // 同一排除集合内的形变自动并行：背景聚合，后开始的层压暗并模糊下层。
-    val hideOwner = remember { Any() }
     val participation = rememberMorphParticipation(
         exclusions = exclusions,
         isActive = {
@@ -1154,12 +1224,9 @@ fun rememberMorphTransition(
         backgroundScale = participation.backgroundScale,
         backgroundBlur = participation.backgroundBlur,
         rawBackgroundScale = rawBackgroundScaleState,
-        rawBackgroundBlur = rawBackgroundBlurState,
         layerOrder = participant.orderState,
         sourceScale = participation.sourceScale,
-        boundsProvider = {
-            resolveSourceBounds() ?: fallbackCardRect()
-        },
+        exitFadeAlpha = exitFadeAlphaState,
         onClose = { playClose(it) },
         onReopen = {
             exclusions.promoteParticipant(participant)
@@ -1187,9 +1254,10 @@ fun rememberMorphTransition(
         },
     )
 
-    // 形变生命周期内隐藏源卡。
-    DisposableEffect(exclusions, hideOwner, sourceIds) {
-        exclusions.setHiddenSources(hideOwner, sourceIds)
+    // 形变生命周期内隐藏源卡；交接淡出开始时恢复源卡绘制。
+    val hiddenSourceIds: Set<Any> = if (sourcesHidden) sourceIdsState.value else emptySet()
+    DisposableEffect(exclusions, hideOwner) {
+        exclusions.setHiddenSources(hideOwner, hiddenSourceIds)
         onDispose {
             exclusions.clearHiddenSources(hideOwner)
             exclusions.unregisterMorph(hideOwner)
@@ -1198,7 +1266,8 @@ fun rememberMorphTransition(
     }
     // 登记续开监听与自动并行参与者。
     SideEffect {
-        exclusions.registerMorph(hideOwner, sourceIds, transition)
+        exclusions.setHiddenSources(hideOwner, hiddenSourceIds)
+        exclusions.registerMorph(hideOwner, sourceIdsState.value, transition)
         exclusions.registerParticipant(participant)
     }
     return transition
@@ -1259,7 +1328,8 @@ internal fun rememberMorphParticipation(
         derivedStateOf {
             val raw = rawState.value
             if (participant.isActive()) {
-                raw.copy(bgAlpha = exclusions.aggregateDim(participant, rawDim()))
+                val dim = exclusions.aggregateDim(participant, rawDim())
+                if (dim == raw.bgAlpha) raw else raw.copy(bgAlpha = dim)
             } else {
                 raw
             }

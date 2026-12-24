@@ -1,0 +1,281 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "url": "../../nexioui/0.1.17/nexioui-0.1.17.module",
+    "group": "com.github.HaoZai000.NexioUI",
+    "module": "nexioui",
+    "version": "0.1.17",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "iosArm64ApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.ui",
+          "module": "ui",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.material3",
+          "module": "material3",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "com.github.HaoZai000.SoftGlass",
+          "module": "softglass",
+          "version": {
+            "requires": "0.1.12"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "androidx.navigationevent",
+          "module": "navigationevent-compose",
+          "version": {
+            "requires": "1.1.2"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.11.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-datetime",
+          "version": {
+            "requires": "0.8.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "nexioui-iosArm64Main-0.1.17.klib",
+          "url": "nexioui-iosarm64-0.1.17.klib",
+          "size": 3602319,
+          "sha512": "8592a8d069737b79791deb12016ee6684561de9f56c6834c1052da53695bce4233bb0a6f3dc4464480e78925f2488e3a2000e2b144d0449ea8a4ef310d31c29b",
+          "sha256": "a318f753238a69227db8674a46d461ee15c6ccdbbfd21e2c31e83fd8ee6025ec",
+          "sha1": "93723f788bd7a7f4ef2dda70838c53453ee6c4e0",
+          "md5": "7ef9a4b1f89fa9fa946df21a3ab17e86"
+        }
+      ]
+    },
+    {
+      "name": "iosArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "files": [
+        {
+          "name": "nexioui-iosarm64-0.1.17-sources.jar",
+          "url": "nexioui-iosarm64-0.1.17-sources.jar",
+          "size": 1147904,
+          "sha512": "66d7512037d847f5baa8191201e08bf4c31a46b2a1c2db89a4e96ce4ffd5a8bbd2d29c7370b2db17b35bebd94535806b22873a06f59204b0263c327c237fae7f",
+          "sha256": "0cb9d79be27c6e7b181e5e8ca76c850af1d65eed2458f3ababe50c7a3b84bcfc",
+          "sha1": "61cb33dcdf01ceb0ee0f925fe2be7cbda49af9e7",
+          "md5": "f96f3f94acd24c870d8610a48b2c9b2e"
+        }
+      ]
+    },
+    {
+      "name": "iosArm64ResourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.libraryelements": "kotlin-multiplatformresources",
+        "org.gradle.usage": "kotlin-multiplatformresources",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.ui",
+          "module": "ui",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.material3",
+          "module": "material3",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "com.github.HaoZai000.SoftGlass",
+          "module": "softglass",
+          "version": {
+            "requires": "0.1.12"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "androidx.navigationevent",
+          "module": "navigationevent-compose",
+          "version": {
+            "requires": "1.1.2"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.11.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-datetime",
+          "version": {
+            "requires": "0.8.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "nexioui-0.1.17.kotlin_resources.zip",
+          "url": "nexioui-iosarm64-0.1.17-kotlin_resources.kotlin_resources.zip",
+          "size": 360,
+          "sha512": "b24c0d451dd56cabdf90abaae3f60f94946cb8aeb861614ee6901b0329857c45ef0769541edaa1959d1996c9c387513e2b1cafa10a47a39d3e3054801e794203",
+          "sha256": "1210cd26697cfb714055fdf8114eaebd5c7b82a949b6c7f4e55aa2c1b928979e",
+          "sha1": "cceed26268826462f7d4928c4d767d3a24d82667",
+          "md5": "a8923dfc3872d030e5bcb830b800556d"
+        }
+      ]
+    },
+    {
+      "name": "iosArm64MetadataElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.ui",
+          "module": "ui",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.material3",
+          "module": "material3",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "com.github.HaoZai000.SoftGlass",
+          "module": "softglass",
+          "version": {
+            "requires": "0.1.12"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "androidx.navigationevent",
+          "module": "navigationevent-compose",
+          "version": {
+            "requires": "1.1.2"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.11.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-datetime",
+          "version": {
+            "requires": "0.8.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "nexioui-iosarm64-0.1.17-metadata.jar",
+          "url": "nexioui-iosarm64-0.1.17-metadata.jar",
+          "size": 2452,
+          "sha512": "f158502d507cb0d495748ea150d11151ac4ecc2e8230c29908a900bb9649cd2a2b158f91e78e43b4f842c7162e99b8bb2d238c017eedc95c8cc863e976721f5a",
+          "sha256": "aa4f3d5b9acca44a01f47f404a0c6b82217794394000a1b1d2f7b720c0a192bd",
+          "sha1": "72f8f320f9c381d2acbdb91cdd3ea15bd2c28cd7",
+          "md5": "85c799f83c0889fbc8934651e5ca4116"
+        }
+      ]
+    }
+  ]
+}

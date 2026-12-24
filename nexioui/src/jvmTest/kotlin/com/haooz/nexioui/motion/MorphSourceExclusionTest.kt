@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import com.haooz.nexioui.ensureSkikoBackend
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 /**
  * 锁住「列表行作为形变源被排除」这条行为。
@@ -290,6 +292,38 @@ class MorphSourceExclusionTest {
         val detached = exclusions.sourceBounds("src")
         assertNotNull(detached)
         assertEquals(moved, detached, "源节点离开组合后仍保留最后可用矩形")
+    }
+
+    @Test
+    fun 镜像背景动画区间内不随进度重录内容() = runComposeUiTest {
+        ensureSkikoBackend()
+        val contentDraws = intArrayOf(0)
+        var shrink by mutableFloatStateOf(0.9f)
+        setContent {
+            LiveMirroredMorphBackdrop(
+                shrink = { shrink },
+                blurRadiusPx = { 0f },
+                backgroundColor = Color.Black,
+            ) {
+                Box(
+                    Modifier.fillMaxSize().drawWithContent {
+                        contentDraws[0]++
+                        drawContent()
+                    }
+                )
+            }
+        }
+        waitForIdle()
+        val initial = contentDraws[0]
+        assertTrue(initial > 0)
+
+        runOnIdle { shrink = 0.8f }
+        waitForIdle()
+        assertEquals(initial, contentDraws[0], "仍在动画区间时只更新图层变换，不重录内容")
+
+        runOnIdle { shrink = 1f }
+        waitForIdle()
+        assertTrue(contentDraws[0] > initial, "回到空闲态后恢复直接绘制")
     }
 
 }

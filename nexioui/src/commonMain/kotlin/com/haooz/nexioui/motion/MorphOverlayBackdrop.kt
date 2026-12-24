@@ -1,11 +1,15 @@
 package com.haooz.nexioui.motion
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
@@ -66,4 +70,53 @@ fun Modifier.morphPage(
                 drawRect(resolvedDimColor.copy(alpha = alpha.coerceIn(0f, 1f)))
             }
         }
+}
+
+/** 按形变进度淡入页面内容。 */
+fun Modifier.morphContentAlpha(morph: MorphTransition): Modifier =
+    graphicsLayer { alpha = morph.state.value.contentAlpha }
+
+/**
+ * 标准形变页容器：应用 [morphPage]、可选快照贴底、内容淡入与退出命中隔离。
+ *
+ * [snapshot] 与 [sourceShape] 同时提供时用快照铺底，否则只铺 [backgroundColor]。
+ */
+@Composable
+fun MorphOverlayPage(
+    morph: MorphTransition,
+    modifier: Modifier = Modifier,
+    snapshot: TransitionLayerSnapshot? = null,
+    sourceShape: Shape? = null,
+    backgroundColor: Color = Color.Unspecified,
+    dimColor: Color = Color.Unspecified,
+    dimLightMax: Float = MORPH_BACKGROUND_DIM_LIGHT,
+    overlayBlurDp: Float = 12f,
+    exitPassthrough: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val resolvedBackground = if (backgroundColor == Color.Unspecified) {
+        NexioTheme.colorScheme.surface
+    } else {
+        backgroundColor
+    }
+    val pageModifier = Modifier.morphPage(morph, dimColor, dimLightMax, overlayBlurDp)
+    val surfaceModifier = if (snapshot != null && sourceShape != null) {
+        pageModifier.morphSnapshotBackground(morph, snapshot, resolvedBackground, sourceShape)
+    } else {
+        pageModifier.background(resolvedBackground)
+    }
+    Box(modifier.fillMaxSize().then(surfaceModifier)) {
+        Box(Modifier.fillMaxSize().morphContentAlpha(morph)) {
+            if (exitPassthrough) {
+                ExitPassthrough(
+                    active = { morph.animating.value },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    content()
+                }
+            } else {
+                content()
+            }
+        }
+    }
 }

@@ -245,25 +245,49 @@ class MorphSourceExclusions {
      */
     fun sourceBounds(key: Any, viewport: Rect? = null, near: Rect? = null): Rect? {
         val target = key.toMorphSourceKey()
-        val candidates = LinkedHashSet<MorphSourceRegistration>()
         if (target.scope != null) {
-            sources[target]?.let { candidates += it }
-        } else {
-            for ((registered, list) in sources) {
-                if (registered.id == target.id) candidates += list
+            val list = sources[target] ?: return detachedSourceBounds[target]
+            return if (list.size == 1) {
+                list[0].boundsInRoot(viewport)
+            } else {
+                pickSourceBounds(list, viewport, near)
             }
         }
-        if (candidates.isEmpty()) {
-            if (target.scope != null) return detachedSourceBounds[target]
-            var fallback: Rect? = null
-            for ((registered, rect) in detachedSourceBounds) {
-                if (registered.id == target.id) {
-                    fallback = rect
+        var single: MorphSourceRegistration? = null
+        var multiple = false
+        for ((registered, list) in sources) {
+            if (registered.id != target.id) continue
+            for (i in list.indices) {
+                val candidate = list[i]
+                if (single == null) {
+                    single = candidate
+                } else if (single !== candidate) {
+                    multiple = true
                     break
                 }
             }
-            return fallback
+            if (multiple) break
         }
+        if (!multiple) {
+            single?.let { return it.boundsInRoot(viewport) }
+            return detachedSourceBounds.entries.firstOrNull { it.key.id == target.id }?.value
+        }
+        val all = ArrayList<MorphSourceRegistration>(2)
+        for ((registered, list) in sources) {
+            if (registered.id != target.id) continue
+            for (i in list.indices) {
+                val candidate = list[i]
+                if (all.none { it === candidate }) all += candidate
+            }
+        }
+        return pickSourceBounds(all, viewport, near)
+    }
+
+    private fun pickSourceBounds(
+        candidates: Iterable<MorphSourceRegistration>,
+        viewport: Rect?,
+        near: Rect?,
+    ): Rect? {
         var best: Rect? = null
         var bestVisible = false
         var bestDistance = Float.MAX_VALUE
@@ -500,10 +524,10 @@ internal class MorphParticipant(
 }
 
 /** 未提供局部集合时使用的共享实例。 */
-private val EmptyMorphSourceExclusions = MorphSourceExclusions()
+private val GlobalMorphSourceExclusions = MorphSourceExclusions()
 
 /** 当前页面的源注册与排除集合。 */
-val LocalMorphSourceExclusions = staticCompositionLocalOf { EmptyMorphSourceExclusions }
+val LocalMorphSourceExclusions = staticCompositionLocalOf { GlobalMorphSourceExclusions }
 
 /** 创建页面级源注册与排除集合。 */
 @Composable

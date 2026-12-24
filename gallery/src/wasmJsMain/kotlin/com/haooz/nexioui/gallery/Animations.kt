@@ -31,7 +31,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.drawscope.translate
@@ -56,10 +55,9 @@ import com.haooz.nexioui.icon.extended.ChevronBackward
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.motion.LiveMirroredMorphBackdrop
 import com.haooz.nexioui.motion.LocalMorphSourceExclusions
+import com.haooz.nexioui.motion.MorphOverlayPage
 import com.haooz.nexioui.motion.freezeSource
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
-import com.haooz.nexioui.motion.morphClip
-import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.nexioui.motion.morphSourceExclusion
 import com.haooz.nexioui.motion.recordShaped
 import com.haooz.nexioui.motion.rememberMorphSourceExclusions
@@ -425,12 +423,9 @@ private fun MorphPhone(width: Dp, height: Dp) {
 
                 // 底层一级页：实时录制，形变中按进度缩放 + 四周镜像 + 整屏模糊 + 全屏压暗
                 LiveMirroredMorphBackdrop(
-                    shrink = { morph.backgroundScale.value },
-                    blurRadiusPx = { morph.backgroundBlur.value * 12f * density.density },
+                    morph = morph,
                     backgroundColor = panColor,
-                    dimAlpha = { morph.state.value.bgAlpha },
                     dimColor = dimColor,
-                    sourceIds = sourceIds,
                 ) {
                     Box(
                         Modifier
@@ -479,67 +474,45 @@ private fun MorphPhone(width: Dp, height: Dp) {
 
                 if (expanded) {
                     val closeBackdrop = rememberCanvasBackdrop { drawRect(panColor) }
-                    Box(Modifier.fillMaxSize()) {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    val s = morph.state.value
-                                    clip = false
-                                    transformOrigin = TransformOrigin(s.anchorX, 0.5f)
-                                    scaleX = s.scale
-                                    scaleY = s.scale
-                                    translationX = s.translationX
-                                    translationY = s.translationY
-                                }
-                                .morphClip(morph)
-                                .morphSnapshotBackground(
-                                    morph = morph,
-                                    snapshot = cardSnapshot,
-                                    background = panColor,
-                                    // 与抓取同一份轮廓：圆钮起手是胶囊，卡片起手是卡圆角
-                                    sourceShape = if (holdCapsule) {
-                                        ContinuousCapsule()
-                                    } else {
-                                        ContinuousRoundedRectangle(tileCorner)
-                                    },
-                                ),
+                    MorphOverlayPage(
+                        morph = morph,
+                        snapshot = cardSnapshot,
+                        // 与抓取同一份轮廓：圆钮起手是胶囊，卡片起手是卡圆角
+                        sourceShape = if (holdCapsule) {
+                            ContinuousCapsule()
+                        } else {
+                            ContinuousRoundedRectangle(tileCorner)
+                        },
+                        backgroundColor = panColor,
+                    ) {
+                        Column(
+                            Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer { alpha = morph.state.value.contentAlpha },
-                            ) {
-                                Column(
-                                    Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    IconButton(
-                                        onClick = {
-                                            closing = true
-                                            morph.close()
-                                        },
-                                        backdrop = closeBackdrop,
-                                        icon = NexioIcons.ChevronBackward,
-                                        contentDescription = "返回",
-                                        iconSize = 22.dp,
-                                        buttonHeight = 40.dp,
-                                        iconOffset = DpOffset(x = (-2).dp, y = 0.dp),
-                                    )
-                                    NexioText("二级页面", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                                    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-                                        listOf("示例条目一", "示例条目二", "示例条目三").forEach { label ->
-                                            ArrowPreference(title = label, summary = "辅助说明文本", onClick = {})
-                                        }
-                                    }
-                                    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(12.dp)) {
-                                        NexioText(
-                                            "辅助说明文本",
-                                            fontSize = 13.sp,
-                                            color = NexioTheme.colorScheme.onSurfaceVariantSummary,
-                                        )
-                                    }
+                            IconButton(
+                                onClick = {
+                                    closing = true
+                                    morph.close()
+                                },
+                                backdrop = closeBackdrop,
+                                icon = NexioIcons.ChevronBackward,
+                                contentDescription = "返回",
+                                iconSize = 22.dp,
+                                buttonHeight = 40.dp,
+                                iconOffset = DpOffset(x = (-2).dp, y = 0.dp),
+                            )
+                            NexioText("二级页面", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+                                listOf("示例条目一", "示例条目二", "示例条目三").forEach { label ->
+                                    ArrowPreference(title = label, summary = "辅助说明文本", onClick = {})
                                 }
+                            }
+                            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(12.dp)) {
+                                NexioText(
+                                    "辅助说明文本",
+                                    fontSize = 13.sp,
+                                    color = NexioTheme.colorScheme.onSurfaceVariantSummary,
+                                )
                             }
                         }
                     }

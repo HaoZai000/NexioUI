@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -22,6 +24,9 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.platform.isRenderEffectSupported
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -48,6 +53,14 @@ fun LiveMirroredMorphBackdrop(
     // 与镜像背景同口径：模糊在离屏缓冲上按半分辨率做，GPU 成本约降到 1/4
     val resolution = if (effectSupported) 0.5f else 1f
     val liveLayer = rememberGraphicsLayer()
+    // 只在进入/离开形变时切换录制状态；动画期间内容不随进度逐帧重录。
+    val currentShrink = rememberUpdatedState(shrink)
+    val currentBlurRadius = rememberUpdatedState(blurRadiusPx)
+    val recording = remember {
+        derivedStateOf {
+            currentShrink.value() < 0.999f || currentBlurRadius.value() > 0.01f
+        }
+    }
     // 形变期间只隐藏参与本次形变的源卡片
     val exclusions = LocalMorphSourceExclusions.current
     val hideOwner = remember { Any() }
@@ -69,12 +82,10 @@ fun LiveMirroredMorphBackdrop(
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithContent {
-                    val factor = shrink()
-                    val radius = blurRadiusPx()
-                    if (factor >= 0.999f && radius <= 0.01f) {
-                        drawContent()
-                    } else {
+                    if (recording.value) {
                         liveLayer.record { this@drawWithContent.drawContent() }
+                    } else {
+                        drawContent()
                     }
                 },
         ) {
@@ -163,4 +174,44 @@ fun LiveMirroredMorphBackdrop(
             if (alpha > 0.001f) drawRect(dimColor.copy(alpha = alpha.coerceIn(0f, 1f)))
         }
     }
+}
+
+/**
+ * 直接按 [morph] 的聚合背景状态驱动镜像背景。
+ *
+ * 源卡隐藏由 [rememberMorphTransition] / [rememberDrivenMorphTransition] 管理；
+ * 默认背景与颜色跟随深浅主题。
+ */
+@Composable
+fun LiveMirroredMorphBackdrop(
+    morph: MorphTransition,
+    modifier: Modifier = Modifier,
+    backgroundColor: Color = Color.Unspecified,
+    blurRadiusDp: Float = 12f,
+    dimLightMax: Float = MORPH_BACKGROUND_DIM_LIGHT,
+    dimColor: Color = Color.Unspecified,
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val blurPx = with(density) { blurRadiusDp.dp.toPx() }
+    val isDark = NexioTheme.isDark
+    val resolvedBackground = if (backgroundColor == Color.Unspecified) {
+        NexioTheme.colorScheme.surface
+    } else {
+        backgroundColor
+    }
+    val resolvedDimColor = if (dimColor == Color.Unspecified) {
+        if (isDark) Color(0xFF2C2C2C) else Color.Black
+    } else {
+        dimColor
+    }
+    LiveMirroredMorphBackdrop(
+        shrink = { morph.backgroundScale.value },
+        blurRadiusPx = { morph.backgroundBlur.value * blurPx },
+        modifier = modifier,
+        backgroundColor = resolvedBackground,
+        dimAlpha = { morph.state.value.bgAlpha.morphDimAlpha(isDark, dimLightMax) },
+        dimColor = resolvedDimColor,
+        content = content,
+    )
 }

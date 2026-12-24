@@ -2,6 +2,33 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.1.15] - 2026-12-24
+
+### 新增
+
+- **实时镜像形变背景**：新增 `LiveMirroredMorphBackdrop`，实时录制页面内容并按形变进度居中缩放、四周镜像平铺、半分辨率整屏模糊与独立压暗；提供直接接收 `MorphTransition` 的重载，自动跟随深浅主题与背景缩放/模糊/压暗聚合结果。形变期间内容只在进入/离开形变时切换录制状态，不随进度逐帧重录，也不逐帧收集源隐藏状态。
+- **形变浮层与并行标准件**：新增 `MorphOverlayPage`、`Modifier.morphPage`、`Modifier.morphContentAlpha`、`Modifier.morphAboveBackdrop`；`MorphOverlayPage` 一次组合缩放/裁剪、快照贴底、内容淡入与退出命中隔离，`morphAboveBackdrop` 供上层并行形变按汇总进度模糊并压暗下层。新增 `ExitPassthrough` / `MorphExitFreeze` 处理退出期间触摸穿透与内容冻结。
+- **外部进度驱动形变**：新增 `rememberDrivenMorphTransition`，由自带展开/收起时钟的页面直接传入进度与退出状态驱动形变，复用库内源隐藏、点击续开、源几何解析与并行背景聚合。
+- **作用域源标识与源几何注册**：新增 `MorphSourceKey(id, scope)`、`MorphSourceRegistration`、`rememberMorphSourceRegistration`、`Modifier.morphSource`；`MorphSourceExclusions` 通过实时 `localToRoot` 查询源卡位置并维护 `sourceBounds(key, viewport, near)`，源卡滑出屏幕或节点回收时回退到最后可见位置。同名源可用 scope 隔离，无 scope 的原始 id 仍按全局匹配。
+- **自动并行形变协调**：同一 `LocalMorphSourceExclusions` 组内的 `MorphTransition` 自动参与层序与背景聚合（背景缩放取最小、模糊与压暗取最大、上层效果逐层累加），支持连续打断、退出中点击源卡续开并提升层序。新增 `MorphTransition.exitFadeAlpha` 与 `rememberMorphTransition(exitFade = true)`：退出总进度（含弹簧回弹收敛）达到 86% 后恢复源卡绘制并淡出 `morphPage`，淡出时长跟随真实剩余动画，不额外拉长总时长；传 `exitFade = false` 可关闭。
+
+### 变更
+
+- **源排除与查找性能**：源排除切换与源几何查找按变化集合增量失效，只重绘发生变化的源节点；无作用域查询走 `sourcesById` 二级索引，源节点绘制判定避免每帧拆箱分配。
+- **并行协调器重构**：`ParallelMorphCoordinator` / `ParallelMorphSession` 改由 `MorphSourceExclusions` 的参与者注册表驱动自动并行，移除旧快照背景与 `refreshBackdrop` 接口；`MorphOverlayBackdrop` 统一背景缩放/模糊/压暗的聚合逻辑。
+
+### 破坏性变更
+
+- `rememberDrivenMorphTransition` 移除 `screenWidth` 参数（源几何与屏幕宽度无关）。
+- `MorphTransition` 移除 `cardBounds` 属性，需要源几何时改用 `MorphSourceExclusions.sourceBounds` / `MorphSourceRegistration.boundsInRoot`。
+- `MorphSourceExclusions.isExcluded(id)` 改为内部绘制期判定。
+- 移除 `MirroredSnapshotBackdrop` 与 `HalfResBlurBox`，分别由 `LiveMirroredMorphBackdrop` 与 `Modifier.morphAboveBackdrop` 替代。
+
+### 构建
+
+- `:gallery` 的 Morph 示例同步迁移至 `LiveMirroredMorphBackdrop` 与 `MorphOverlayPage`。
+- `AGENT.md` 补充形变接入完整示例、源标识作用域、自动并行、退出交接淡出与时序说明。
+
 ## [0.1.14] - 2026-12-21
 
 ### 修复

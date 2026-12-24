@@ -1,0 +1,179 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "url": "../../nexioui/0.2.1/nexioui-0.2.1.module",
+    "group": "com.github.HaoZai000.NexioUI",
+    "module": "nexioui",
+    "version": "0.2.1",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "androidApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.ui",
+          "module": "ui",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.material3",
+          "module": "material3",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "com.github.HaoZai000.SoftGlass",
+          "module": "softglass",
+          "version": {
+            "requires": "0.1.12"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "nexioui.aar",
+          "url": "nexioui-android-0.2.1.aar",
+          "size": 4381001,
+          "sha512": "ca1cc9aa36d88f48d9a1935c72986a9885a3a5b2e64957d9f3917fb0b8ad6bb13caf0e0d3abc954f3840c76f7055427fd35bda2d7400305c02387cc68c4512d9",
+          "sha256": "6e0828bab741c38180ca57c5b30fbbee4f7c4d4783a9ae1882795592123ec5f5",
+          "sha1": "c2da64245426ff16c2d0be4357b52628da840aa1",
+          "md5": "c49ea0f617437aadd48b4c3277fd7eab"
+        }
+      ]
+    },
+    {
+      "name": "androidRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.ui",
+          "module": "ui",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.material3",
+          "module": "material3",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "com.github.HaoZai000.SoftGlass",
+          "module": "softglass",
+          "version": {
+            "requires": "0.1.12"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "androidx.navigationevent",
+          "module": "navigationevent-compose",
+          "version": {
+            "requires": "1.1.2"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.11.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-datetime",
+          "version": {
+            "requires": "0.8.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "nexioui.aar",
+          "url": "nexioui-android-0.2.1.aar",
+          "size": 4381001,
+          "sha512": "ca1cc9aa36d88f48d9a1935c72986a9885a3a5b2e64957d9f3917fb0b8ad6bb13caf0e0d3abc954f3840c76f7055427fd35bda2d7400305c02387cc68c4512d9",
+          "sha256": "6e0828bab741c38180ca57c5b30fbbee4f7c4d4783a9ae1882795592123ec5f5",
+          "sha1": "c2da64245426ff16c2d0be4357b52628da840aa1",
+          "md5": "c49ea0f617437aadd48b4c3277fd7eab"
+        }
+      ]
+    },
+    {
+      "name": "androidSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "files": [
+        {
+          "name": "nexioui-android-0.2.1-sources.jar",
+          "url": "nexioui-android-0.2.1-sources.jar",
+          "size": 1156227,
+          "sha512": "427673bed7af6472c91f76ca74c23c456580ecd98ebfcab4f086136cda22d0a7eeb1c001f767804fb43423246f995785bf8bd23ca7823aedc0ee99508222b267",
+          "sha256": "a38955012dc9863bd65f3533c538309839e4ae09fa5544802e5a310b82af6076",
+          "sha1": "a8f9fa15c56175403fbb44b3d6bb28ca27d981f9",
+          "md5": "ae74fe5e3f309b4d205b664e2e1ee77f"
+        }
+      ]
+    }
+  ]
+}

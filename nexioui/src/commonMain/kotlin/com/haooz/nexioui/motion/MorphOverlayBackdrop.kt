@@ -7,8 +7,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.TileMode
@@ -73,9 +75,23 @@ fun Modifier.morphPage(
         }
 }
 
-/** 按形变进度整页淡入淡出。 */
-fun Modifier.morphContentAlpha(morph: MorphTransition): Modifier =
-    graphicsLayer { alpha = morph.state.value.contentAlpha }
+/** 按形变进度整页淡入淡出；完全显示时不多套图层。 */
+fun Modifier.morphContentAlpha(morph: MorphTransition): Modifier = drawWithContent {
+    val alpha = morph.state.value.contentAlpha
+    when {
+        alpha <= 0f -> Unit
+        alpha >= 1f -> drawContent()
+        else -> {
+            val canvas = drawContext.canvas
+            canvas.saveLayer(
+                Rect(0f, 0f, size.width, size.height),
+                Paint().apply { this.alpha = alpha },
+            )
+            drawContent()
+            canvas.restore()
+        }
+    }
+}
 
 /**
  * 标准形变页容器：应用 [morphPage]、可选快照底、页面整体淡入淡出与退出命中隔离。

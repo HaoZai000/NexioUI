@@ -82,7 +82,10 @@ fun rememberDrivenMorphTransition(
             MorphAnimState(
                 bgAlpha = (p * MORPH_BACKGROUND_DIM).coerceIn(0f, MORPH_BACKGROUND_DIM),
                 snapshotAlpha = 1f,
-                contentAlpha = ((p - CONTENT_ALPHA_START) / CONTENT_ALPHA_SPAN).coerceIn(0f, 1f),
+                contentAlpha = (
+                    (p - if (currentClosing()) CONTENT_ALPHA_START_EXIT else CONTENT_ALPHA_START_OPEN) /
+                        CONTENT_ALPHA_SPAN
+                    ).coerceIn(0f, 1f),
                 translationX = 0f,
                 translationY = 0f,
                 scale = 1f,

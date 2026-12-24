@@ -59,6 +59,10 @@ class MorphSourceRegistration internal constructor(
 ) {
     private var coordinates: LayoutCoordinates? = null
     private var rootCoordinates: LayoutCoordinates? = null
+    private var rootViewportCache: Rect? = null
+    private var rootViewportRoot: LayoutCoordinates? = null
+    private var rootViewportWidth = 0
+    private var rootViewportHeight = 0
     private var lastRect: Rect? = null
     private var lastVisibleRect: Rect? = null
 
@@ -83,13 +87,24 @@ class MorphSourceRegistration internal constructor(
         return root
     }
 
-    /** 根视口矩形，尺寸随布局实时读取。 */
+    /** 根视口矩形；根与尺寸不变时复用缓存，避免逐帧分配。 */
     private fun rootViewport(): Rect? {
         val root = root() ?: return null
-        val width = root.size.width.toFloat()
-        val height = root.size.height.toFloat()
-        if (!(width > 0f && height > 0f)) return null
-        return Rect(0f, 0f, width, height)
+        val width = root.size.width
+        val height = root.size.height
+        if (!(width > 0 && height > 0)) return null
+        val cached = rootViewportCache
+        if (cached != null && rootViewportRoot === root &&
+            rootViewportWidth == width && rootViewportHeight == height
+        ) {
+            return cached
+        }
+        val rect = Rect(0f, 0f, width.toFloat(), height.toFloat())
+        rootViewportRoot = root
+        rootViewportWidth = width
+        rootViewportHeight = height
+        rootViewportCache = rect
+        return rect
     }
 
     /** 根坐标矩形；完全离开视口后返回最后可见位置。 */

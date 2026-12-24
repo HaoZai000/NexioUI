@@ -162,7 +162,9 @@ internal fun CacheDrawScope.morphSnapshotPainter(
                 contours[x] = (inside + outside) * 0.5f
             }
         }
-        // 沿底部整圈（直边 + 圆角）取一条等距内缩的像素环，逐列拉取。
+        // 沿底部整圈（直边 + 圆角）取一条等距内缩的像素环
+        val sampleDxs = IntArray(width)
+        val sampleDs = IntArray(width)
         for (x in 0 until width) {
             val left = contours[(x - 1).coerceAtLeast(0)]
             val right = contours[(x + 1).coerceAtMost(width - 1)]
@@ -171,32 +173,43 @@ internal fun CacheDrawScope.morphSnapshotPainter(
             val norm = sqrt(1f + slope * slope)
             val sampleX = (x + 0.5f + slope / norm * EDGE_SAMPLE_MARGIN)
                 .toInt().coerceIn(0, width - 1)
-            val sampleY = (contours[x] - EDGE_SAMPLE_MARGIN / norm)
+            sampleDxs[x] = sampleX - x
+            sampleDs[x] = (contours[x] - EDGE_SAMPLE_MARGIN / norm)
                 .toInt().coerceIn(0, height - 1)
+        }
+        fun emitRun(start: Int, end: Int, dx: Int, sampleY: Int) {
+            if (start == end) return
+            val span = end - start
             if (frozen != null) {
                 drawImage(
                     frozen,
-                    srcOffset = IntOffset(source.left.toInt() + sampleX, source.top.toInt() + sampleY),
-                    srcSize = IntSize(1, 1),
-                    dstOffset = IntOffset(x, 0),
-                    dstSize = IntSize(1, 1),
+                    srcOffset = IntOffset(source.left.toInt() + start + dx, source.top.toInt() + sampleY),
+                    srcSize = IntSize(span, 1),
+                    dstOffset = IntOffset(start, 0),
+                    dstSize = IntSize(span, 1),
                     filterQuality = FilterQuality.None,
                 )
             } else {
-                clipRect(left = x.toFloat(), right = x + 1f, top = 0f, bottom = 1f) {
-                    translate(x - source.left - sampleX, -source.top - sampleY) {
+                clipRect(left = start.toFloat(), right = end.toFloat(), top = 0f, bottom = 1f) {
+                    translate(-source.left - dx, -source.top - sampleY) {
                         drawLayer(snapshot.layer)
                     }
                 }
             }
         }
+        var start = 0
+        for (x in 1 until width) {
+            if (sampleDxs[x] != sampleDxs[x - 1] || sampleDs[x] != sampleDs[x - 1]) {
+                emitRun(start, x, sampleDxs[start], sampleDs[start])
+                start = x
+            }
+        }
+        emitRun(start, width, sampleDxs[start], sampleDs[start])
     }
     return { clipBottom ->
         val bottom = clipBottom.coerceIn(0f, size.height) / factor
         if (bottom > 0f) scale(factor, factor, pivot = Offset.Zero) {
             clipRect(right = source.width, bottom = bottom) {
-                // 拉伸带整块垫底，快照再按 G2 轮廓盖在上面：
-                // 避免两条抗锯齿裁剪边各自留半透明缝，露出底层白边。
                 scale(1f, bottom, pivot = Offset.Zero) { drawLayer(edge) }
                 clipPath(path) {
                     translate(-source.left, -source.top) { drawSnapshot(snapshot) }

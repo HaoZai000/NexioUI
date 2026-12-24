@@ -89,8 +89,9 @@ private const val MIN_PROGRESS = 0.001f
 /** 胶囊圆角过渡到屏幕圆角的进度终点。 */
 private const val HOLD_RADIUS_END_PROGRESS = 0.7f
 
-/** 快照固定在底层，页面内容在 progress 0.4 附近淡入淡出。 */
-internal const val CONTENT_ALPHA_START = 0.2f
+/** 快照固定在底层，页面内容展开在 progress 0.3、收起在 0.4 附近淡入淡出。 */
+internal const val CONTENT_ALPHA_START_OPEN = 0.1f
+internal const val CONTENT_ALPHA_START_EXIT = 0.2f
 internal const val CONTENT_ALPHA_SPAN = 0.4f
 
 /** 纵向跟手的阻尼与饱和。 */
@@ -337,7 +338,8 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
         (p * MORPH_BACKGROUND_DIM).coerceIn(0f, MORPH_BACKGROUND_DIM)
     }
     val snapshotAlpha = 1f
-    val contentAlpha = ((p - CONTENT_ALPHA_START) / CONTENT_ALPHA_SPAN).coerceIn(0f, 1f)
+    val contentStart = if (closing) CONTENT_ALPHA_START_EXIT else CONTENT_ALPHA_START_OPEN
+    val contentAlpha = ((p - contentStart) / CONTENT_ALPHA_SPAN).coerceIn(0f, 1f)
 
     val hold = (if (closing && !midOpen) exitHold else openHold)
         .coerceIn(0f, HOLD_RADIUS_END_PROGRESS)
@@ -472,12 +474,42 @@ internal class MorphClipShape(
     private val startCornerRadiusPx: Float,
     private val animState: State<MorphAnimState>,
 ) : Shape {
+    private var cachedState: MorphAnimState? = null
+    private var cachedSize: Size = Size.Zero
+    private var cachedLayoutDirection: LayoutDirection = LayoutDirection.Ltr
+    private var cachedDensity: Float = Float.NaN
+    private var cachedOutline: Outline? = null
+
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density,
     ): Outline {
         val s = animState.value
+        val cached = cachedOutline
+        if (cached != null &&
+            cachedSize == size &&
+            cachedLayoutDirection == layoutDirection &&
+            cachedDensity == density.density &&
+            (s === cachedState || s == cachedState)
+        ) {
+            return cached
+        }
+        val outline = computeOutline(s, size, layoutDirection, density)
+        cachedState = s
+        cachedSize = size
+        cachedLayoutDirection = layoutDirection
+        cachedDensity = density.density
+        cachedOutline = outline
+        return outline
+    }
+
+    private fun computeOutline(
+        s: MorphAnimState,
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
         val holdEnd = s.hold.coerceIn(0f, HOLD_RADIUS_END_PROGRESS)
 
         val bottom = if (s.progress >= 1f && s.gesture <= 0f) {

@@ -2,6 +2,18 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.2.0] - 2026-12-24
+
+### 变更
+
+- **形变内容淡入淡出按展开/收起分档**：快照固定在底层（`snapshotAlpha` 恒为 1），页面内容整体淡入淡出；展开在 `progress 0.3` 附近（`0.1 ~ 0.5`）完成淡入，收起保持 `progress 0.4` 附近（`0.2 ~ 0.6`）淡出。标准形变与驱动形变共用同一组常量。
+
+### 性能
+
+- **快照拉伸带录制指令压缩**：沿 G2 底边轮廓取样的相邻列在偏移一致时合并成一段 `drawImage` / `clipRect + drawLayer`，直边整段只录一条指令，消除逐列绘制导致的形变掉帧。
+- **轮廓与视口缓存**：`MorphClipShape.createOutline` 按 `MorphAnimState`、尺寸、方向与密度缓存 `Outline`，同帧多处与动画停稳后不再重复生成 G2 路径；`MorphSourceRegistration` 缓存根视口矩形，避免逐帧分配。
+- **`morphContentAlpha` 改为按需图层**：完全显示时直接绘制、不常驻 `graphicsLayer`，仅在 0 到 1 之间用 `saveLayer` 叠加透明度。
+
 ## [0.1.18] - 2026-12-24
 
 ### 修复

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -101,6 +102,7 @@ data class BottomBarItem(
  * @param tabWidthFraction 单个页签占可用宽度的比例。
  * @param iconSize 图标尺寸。
  * @param labelFontSize 标签字号。
+ * @param horizontalItems 页签内容改为「图标在左、文字在右」的横排（手机横屏底栏用）；false 为竖排的图标在上、文字在下。
  */
 @Composable
 fun BottomBar(
@@ -113,6 +115,7 @@ fun BottomBar(
     tabWidthFraction: Float = BottomBarDefaults.TabWidthFraction,
     iconSize: Dp = BottomBarDefaults.IconSize,
     labelFontSize: TextUnit = BottomBarDefaults.LabelFontSize,
+    horizontalItems: Boolean = false,
 ) {
     if (items.isEmpty()) return
     val isLightTheme = !NexioTheme.isDark
@@ -268,31 +271,59 @@ fun BottomBar(
                     verticalAlignment = Alignment.CenterVertically,
                     ) {
                     items.forEach { item ->
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(ContinuousCapsule())
-                                .semantics { role = Role.Tab },
-                            verticalArrangement = Arrangement.spacedBy(
-                                2.dp,
-                                Alignment.CenterVertically
-                            ),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                        if (horizontalItems) {
+                            // 横排：图标在左、文字在右（手机横屏底栏）
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(ContinuousCapsule())
+                                    .semantics { role = Role.Tab },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
                             ) {
-                            Icon(
-                                imageVector = item.icon,
-                                contentDescription = item.contentDescription,
-                                modifier = Modifier.size(iconSize),
-                                tint = iconTint,
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = item.contentDescription,
+                                    modifier = Modifier.size(iconSize),
+                                    tint = iconTint,
                                 )
-                            NexioText(
-                                text = item.label,
-                                fontSize = labelFontSize,
-                                fontWeight = FontWeight.Medium,
-                                color = iconTint,
-                                maxLines = 1,
+                                Spacer(Modifier.width(5.dp))
+                                NexioText(
+                                    text = item.label,
+                                    fontSize = labelFontSize,
+                                    fontWeight = FontWeight.Medium,
+                                    color = iconTint,
+                                    maxLines = 1,
                                 )
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(ContinuousCapsule())
+                                    .semantics { role = Role.Tab },
+                                verticalArrangement = Arrangement.spacedBy(
+                                    2.dp,
+                                    Alignment.CenterVertically
+                                ),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = item.contentDescription,
+                                    modifier = Modifier.size(iconSize),
+                                    tint = iconTint,
+                                )
+                                NexioText(
+                                    text = item.label,
+                                    fontSize = labelFontSize,
+                                    fontWeight = FontWeight.Medium,
+                                    color = iconTint,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }

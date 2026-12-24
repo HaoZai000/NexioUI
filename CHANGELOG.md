@@ -2,6 +2,12 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.1.16] - 2026-12-24
+
+### 新增
+
+- **`BottomBar` 横排页签**：新增 `horizontalItems: Boolean = false`，为 `true` 时页签内容改为「图标在左、文字在右」横排（手机横屏底栏用）；默认 `false` 保持图标在上、文字在下的竖排，原有动画与交互不变。
+
 ## [0.1.15] - 2026-12-24
 
 ### 新增

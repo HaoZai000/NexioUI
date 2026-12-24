@@ -868,6 +868,7 @@ BottomBar(
 ```
 
 - 3–5 项；`label` 建议 2 字。选中态胶囊滑块由 `CapsuleSelector` 内部驱动。
+- 手机横屏底栏传 `horizontalItems = true`：页签改为「图标在左、文字在右」横排；默认 `false` 为竖排（图标在上、文字在下）。
 - tab 切换只改 `selectedIndex`，页面切换动效自己做（横向 pager 或 `Crossfade` 之外的库内方案），不要重建 `BottomBar`。
 
 ### 10.2 `TabletNavigation`（平板侧栏 ⇄ 顶栏胶囊）

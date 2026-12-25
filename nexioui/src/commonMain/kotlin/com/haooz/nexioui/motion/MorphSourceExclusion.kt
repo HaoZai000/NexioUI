@@ -476,24 +476,24 @@ class MorphSourceExclusions {
         return best
     }
 
-    /** 更高层并行形变的模糊进度。 */
+    /** 更高层仍在覆盖的并行形变模糊进度（含落定后继续参与背景的浮层）。 */
     internal fun aboveBlur(self: MorphParticipant): Float {
         var best = 0f
         for (i in participants.indices) {
             val other = participants[i]
-            if (other.order <= self.order || !other.isActive()) continue
+            if (other.order <= self.order || !other.contributesToBackdrop()) continue
             val value = other.effectiveBlur()
             if (value > best) best = value
         }
         return best
     }
 
-    /** 更高层并行形变的压暗透明度。 */
+    /** 更高层仍在覆盖的并行形变压暗透明度（含落定后继续参与背景的浮层）。 */
     internal fun aboveDim(self: MorphParticipant): Float {
         var best = 0f
         for (i in participants.indices) {
             val other = participants[i]
-            if (other.order <= self.order || !other.isActive()) continue
+            if (other.order <= self.order || !other.contributesToBackdrop()) continue
             val value = other.effectiveDim()
             if (value > best) best = value
         }
@@ -541,7 +541,7 @@ internal class MorphParticipant(
     val rawDim: () -> Float,
     /** 层可见度（0..1）：退出淡出期间按比例削弱本层对聚合背景的影响。 */
     val visibility: () -> Float = { 1f },
-    /** 落定后是否继续参与背景聚合。 */
+    /** 落定后是否继续参与背景聚合与对下层的压暗/模糊。 */
     val contributesWhenInactive: Boolean = false,
 ) {
     /** 层序，越大越靠上。 */

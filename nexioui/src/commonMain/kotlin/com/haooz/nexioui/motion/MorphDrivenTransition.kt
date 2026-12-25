@@ -116,7 +116,7 @@ fun rememberDrivenMorphTransition(
     val participation = rememberMorphParticipation(
         exclusions = exclusions,
         isActive = {
-            currentClosing() || currentProgress() < 0.999f
+            currentClosing() || currentProgress() < 1f
         },
         rawScale = { rawBackgroundScaleState.value },
         rawBlur = { rawBackgroundBlurState.value },

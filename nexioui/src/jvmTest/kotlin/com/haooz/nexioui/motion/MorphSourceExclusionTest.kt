@@ -295,6 +295,43 @@ class MorphSourceExclusionTest {
     }
 
     @Test
+    fun 落定后仍覆盖的浮层继续压暗模糊下层而普通路由页恢复() {
+        val exclusions = MorphSourceExclusions()
+        val lower = MorphParticipant(
+            initialOrder = exclusions.nextParticipantOrder(),
+            isActive = { true },
+            rawScale = { 0.9f },
+            rawBlur = { 1f },
+            rawDim = { 0.5f },
+        )
+        exclusions.registerParticipant(lower)
+
+        val persistentTop = MorphParticipant(
+            initialOrder = exclusions.nextParticipantOrder(),
+            isActive = { false },
+            rawScale = { 0.9f },
+            rawBlur = { 1f },
+            rawDim = { 0.5f },
+            contributesWhenInactive = true,
+        )
+        exclusions.registerParticipant(persistentTop)
+        assertEquals(1f, exclusions.aboveBlur(lower), "常驻浮层落定后仍应模糊下层")
+        assertEquals(0.5f, exclusions.aboveDim(lower), "常驻浮层落定后仍应压暗下层")
+
+        exclusions.unregisterParticipant(persistentTop)
+        val opaqueRoute = MorphParticipant(
+            initialOrder = exclusions.nextParticipantOrder(),
+            isActive = { false },
+            rawScale = { 0.9f },
+            rawBlur = { 1f },
+            rawDim = { 0.5f },
+        )
+        exclusions.registerParticipant(opaqueRoute)
+        assertEquals(0f, exclusions.aboveBlur(lower), "不透明路由页落定后不再模糊下层")
+        assertEquals(0f, exclusions.aboveDim(lower), "不透明路由页落定后不再压暗下层")
+    }
+
+    @Test
     fun 镜像背景动画区间内不随进度重录内容() = runComposeUiTest {
         ensureSkikoBackend()
         val contentDraws = intArrayOf(0)

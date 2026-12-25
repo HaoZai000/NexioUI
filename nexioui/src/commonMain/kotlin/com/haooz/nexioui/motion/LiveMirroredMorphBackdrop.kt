@@ -65,7 +65,7 @@ fun LiveMirroredMorphBackdrop(
     val currentBlurRadius = rememberUpdatedState(blurRadiusPx)
     val recording = remember {
         derivedStateOf {
-            currentShrink.value() < 0.999f || currentBlurRadius.value() > 0.01f
+            currentShrink.value() < 1f || currentBlurRadius.value() > 0.01f
         }
     }
     // 形变期间只隐藏参与本次形变的源卡片；布尔值不变时不逐帧触发收集。
@@ -146,7 +146,7 @@ fun LiveMirroredMorphBackdrop(
             if (covered() || !mirrorReady) return@Canvas
             val factor = shrink().coerceIn(0f, 1f)
             val radius = blurRadiusPx()
-            if (factor >= 0.999f && radius <= 0.01f) return@Canvas
+            if (factor >= 1f && radius <= 0.01f) return@Canvas
 
             drawRect(backgroundColor)
             val source = liveLayer.size

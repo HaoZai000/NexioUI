@@ -123,19 +123,15 @@ fun Modifier.morphSnapshotBackground(
     val bandState = remember(snapshot, sourceShape, density, layoutDirection) {
         mutableStateOf<ImageBitmap?>(null)
     }
-    // 底部像素拉伸改为一次性烘焙成 1px 高的 GPU 位图条，绘制期只用一次 drawImage 纵向放大。
-    // 不再逐帧输出上百条 drawRect，也不从冻结位图 readPixels（硬件位图回读会额外拷贝整张图）。
-    //
-    // 实时快照在展开起步阶段先走图层重放兜底，等形变基本落定（progress 连续两帧 ≥ 0.999）
-    // 再烘焙，避免起步帧同时叠上首次背景录层与模糊建缓冲；冻结快照直接烘焙 1px 条。
+    // 底部像素拉伸一次性烘焙成 1px 高的 GPU 位图条，绘制期只用一次 drawImage 纵向放大
     LaunchedEffect(snapshot, sourceShape, density, layoutDirection) {
         val target = snapshot
         val strip = if (target == null) null else try {
             if (target.frozen == null) {
                 while (true) {
-                    snapshotFlow { morph.state.value.progress >= 0.999f }.first { it }
+                    snapshotFlow { morph.state.value.progress >= 1f }.first { it }
                     withFrameNanos { }
-                    if (morph.state.value.progress >= 0.999f) break
+                    if (morph.state.value.progress >= 1f) break
                 }
             }
             bakeSnapshotEdgeStrip(bandLayer, target, sourceShape, density, layoutDirection)

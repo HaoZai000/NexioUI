@@ -1231,10 +1231,10 @@ fun rememberMorphTransition(
         exclusions = exclusions,
         isActive = {
             closing || reopening ||
-                animProgress.value < 0.999f || scaleProgress.value < 0.999f ||
-                animTransY.value < 0.999f ||
-                backgroundScaleProgress.value < 0.999f ||
-                backgroundBlurProgress.value < 0.999f
+                animProgress.value < 1f || scaleProgress.value < 1f ||
+                animTransY.value < 1f ||
+                backgroundScaleProgress.value < 1f ||
+                backgroundBlurProgress.value < 1f
         },
         rawScale = { rawBackgroundScaleState.value },
         rawBlur = { rawBackgroundBlurState.value },

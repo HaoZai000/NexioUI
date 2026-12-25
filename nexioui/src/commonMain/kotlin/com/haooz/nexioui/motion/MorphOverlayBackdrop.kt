@@ -9,11 +9,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.TileMode
@@ -78,24 +75,9 @@ fun Modifier.morphPage(
         }
 }
 
-/** 按形变进度整页淡入淡出；完全显示时不多套图层，淡入淡出期间复用 Paint 与边界矩形。 */
-fun Modifier.morphContentAlpha(morph: MorphTransition): Modifier = drawWithCache {
-    val paint = Paint()
-    val bounds = Rect(0f, 0f, size.width, size.height)
-    onDrawWithContent {
-        val alpha = morph.state.value.contentAlpha
-        when {
-            alpha <= 0f -> Unit
-            alpha >= 1f -> drawContent()
-            else -> {
-                paint.alpha = alpha
-                val canvas = drawContext.canvas
-                canvas.saveLayer(bounds, paint)
-                drawContent()
-                canvas.restore()
-            }
-        }
-    }
+/** 按形变进度整页淡入淡出；完全显示时不多套图层，淡入淡出期间由图层 alpha 整体合成。 */
+fun Modifier.morphContentAlpha(morph: MorphTransition): Modifier = graphicsLayer {
+    alpha = morph.state.value.contentAlpha
 }
 
 /**

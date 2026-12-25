@@ -2,6 +2,13 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.2.2] - 2026-12-25
+
+### 性能
+
+- **快照底部像素拉伸重构为单张 1px 位图条**：`morphSnapshotBackground` 先把底部取样环烘焙成 1px 高的 `ImageBitmap`，绘制期每帧只做一次 `drawImage` 纵向拉伸；删除按分段数逐条 `drawRect` 的混合路径（设置按钮胶囊在圆角处逐列取样会产生上百段，逐帧绘制直接掉帧），同时去掉 `SnapshotEdgeBand` 分段数组、冻结快照的 `readPixels` 整图回读和后台软件位图重建。冻结快照改为直接用 `drawImage(frozen)` 进 1px 高 `GraphicsLayer` 取条，不再回读硬件位图；实时快照烘焙也省去 `toPixelMap`、分段合并与软件 Canvas 重建。G2 圆角轮廓沿法向内缩 2px 的取样方式保持不变。NexioSchedule 设置页 120Hz 打开形变真机实测由卡顿恢复流畅。
+- **`morphContentAlpha` 改用图层 alpha**：由 `drawWithCache + saveLayer` 改为 `graphicsLayer { alpha = contentAlpha }`，淡入淡出期间交给 RenderNode 合成，不再每帧走 `saveLayer` 离屏合成。
+
 ## [0.2.1] - 2026-12-25
 
 ### 性能

@@ -15,20 +15,16 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathHitTester
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
@@ -44,9 +40,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.sqrt
 
@@ -122,32 +116,21 @@ fun Modifier.morphSnapshotBackground(
     snapshot: TransitionLayerSnapshot?,
     background: Color,
     sourceShape: Shape,
-): Modifier = morphSnapshotBackground(morph, snapshot, background, sourceShape, null)
-
-@Composable
-internal fun Modifier.morphSnapshotBackground(
-    morph: MorphTransition,
-    snapshot: TransitionLayerSnapshot?,
-    background: Color,
-    sourceShape: Shape,
-    onBandReady: ((SnapshotEdgeBand?) -> Unit)?,
 ): Modifier {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val bandLayer = rememberGraphicsLayer()
     val bandState = remember(snapshot, sourceShape, density, layoutDirection) {
-        mutableStateOf<SnapshotEdgeBand?>(null)
+        mutableStateOf<ImageBitmap?>(null)
     }
-    // 底部拉伸带只在源图层变化时录一次：同时保留合并后的实色竖条与整条 1px 位图，
-    // 绘制期按分段数选实色竖条或单次位图拉伸，不再重放源图层。
+    // 底部像素拉伸改为一次性烘焙成 1px 高的 GPU 位图条，绘制期只用一次 drawImage 纵向放大。
+    // 不再逐帧输出上百条 drawRect，也不从冻结位图 readPixels（硬件位图回读会额外拷贝整张图）。
     //
-    // 烘焙要读回 1px 位图，展开起步时实时背景首次录层 + 建模糊缓冲也在同一帧，三者叠在一起
-    // 会把起步帧顶出预算；先等形变基本落定（progress 连续两帧 ≥ 0.999）再烘焙，起步阶段继续
-    // 走图层重放兜底。停稳后组合仍按源图层/圆角变更重新烘焙。
+    // 实时快照在展开起步阶段先走图层重放兜底，等形变基本落定（progress 连续两帧 ≥ 0.999）
+    // 再烘焙，避免起步帧同时叠上首次背景录层与模糊建缓冲；冻结快照直接烘焙 1px 条。
     LaunchedEffect(snapshot, sourceShape, density, layoutDirection) {
         val target = snapshot
-        val band = if (target == null) null else try {
-            // frozen 快照的兜底路径每帧重放边缘图层代价高，仍立即烘焙。
+        val strip = if (target == null) null else try {
             if (target.frozen == null) {
                 while (true) {
                     snapshotFlow { morph.state.value.progress >= 0.999f }.first { it }
@@ -155,18 +138,17 @@ internal fun Modifier.morphSnapshotBackground(
                     if (morph.state.value.progress >= 0.999f) break
                 }
             }
-            bakeSnapshotEdgeBand(bandLayer, target, sourceShape, density, layoutDirection)
+            bakeSnapshotEdgeStrip(bandLayer, target, sourceShape, density, layoutDirection)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
             null
         }
-        bandState.value = band
-        onBandReady?.invoke(band)
+        bandState.value = strip
     }
     return drawWithCache {
         val drawSource = snapshot?.let { morphSnapshotPainter(it, sourceShape) { bandState.value } }
         onDrawBehind {
-            drawRect(background)
+            if (background.alpha > 0f) drawRect(background)
             drawSource?.invoke(this, morph.state.value.clipBottom)
         }
     }
@@ -176,13 +158,16 @@ internal fun Modifier.morphSnapshotBackground(
  * 快照贴图 + 轮廓外按底边取样纵向拉伸，把可见区铺成一块完整的快照层（长高后多出来的
  * 区域、圆角 / 胶囊上半部轮廓外的缺口都由拉伸带兜住，可见区不透明、不会透出背面）。
  *
+ * 拉伸带是预先烘焙好的 1px 高 [ImageBitmap]，每帧只做一次 `drawImage` 纵向拉伸；
+ * 烘焙完成前（仅实时快照）退回图层重放兜底。
+ *
  * [shape] 必须与抓取快照时的圆角一致，否则贴图与拉伸带的边界会错开。
- * [band] 返回烘焙好的拉伸带；尚未就绪（或烘焙失败）时退回按图层重放。
+ * [band] 返回烘焙好的 1px 拉伸条；尚未就绪（或烘焙失败）时按需退回图层重放。
  */
 internal fun CacheDrawScope.morphSnapshotPainter(
     snapshot: TransitionLayerSnapshot,
     shape: Shape,
-    band: () -> SnapshotEdgeBand? = { null },
+    band: () -> ImageBitmap? = { null },
 ): (DrawScope.(Float) -> Unit)? {
     val source = snapshot.sourceBounds
     if (source.isEmpty || size.isEmpty()) return null
@@ -190,7 +175,7 @@ internal fun CacheDrawScope.morphSnapshotPainter(
     val path = Path().apply { addOutline(outline) }
     val factor = size.width / source.width
     val width = source.width.toInt().coerceAtLeast(1)
-    val edge = if (band() == null) {
+    val edge = if (band() == null && snapshot.frozen == null) {
         snapshotEdgeRuns(source, outline, width)?.let { runs ->
             obtainGraphicsLayer().also { layer ->
                 layer.record(size = IntSize(width, 1)) { drawSnapshotEdgeRuns(snapshot, runs) }
@@ -202,31 +187,17 @@ internal fun CacheDrawScope.morphSnapshotPainter(
         if (bottom > 0f) {
             scale(factor, factor, pivot = Offset.Zero) {
                 clipRect(right = source.width, bottom = bottom) {
-                    val baked = band()
-                    if (baked != null) {
-                        val height = ceil(bottom).coerceAtLeast(1f)
-                        if (baked.size <= MAX_BAND_RUNS_FOR_RECTS) {
-                            // 底部颜色分段少（纯色 / 少量色块）：直接画实色竖条，无纹理采样开销。
-                            for (i in 0 until baked.size) {
-                                val start = baked.starts[i]
-                                drawRect(
-                                    color = Color(baked.colors[i]),
-                                    topLeft = Offset(start.toFloat(), 0f),
-                                    size = Size((baked.ends[i] - start).toFloat(), height),
-                                )
-                            }
-                        } else {
-                            // 底部是渐变 / 图片等逐列变化颜色：整条 1px 位图一次拉伸绘制，
-                            // 避免每帧几十到上千条 drawRect 指令。
-                            drawImage(
-                                baked.strip,
-                                srcOffset = IntOffset(0, 0),
-                                srcSize = IntSize(baked.width, 1),
-                                dstOffset = IntOffset(0, 0),
-                                dstSize = IntSize(baked.width, height.toInt().coerceAtLeast(1)),
-                                filterQuality = FilterQuality.None,
-                            )
-                        }
+                    val strip = band()
+                    if (strip != null) {
+                        val height = ceil(bottom).coerceAtLeast(1f).toInt().coerceAtLeast(1)
+                        drawImage(
+                            image = strip,
+                            srcOffset = IntOffset(0, 0),
+                            srcSize = IntSize(strip.width, 1),
+                            dstOffset = IntOffset(0, 0),
+                            dstSize = IntSize(strip.width, height),
+                            filterQuality = FilterQuality.None,
+                        )
                     } else if (edge != null) {
                         scale(1f, bottom, pivot = Offset.Zero) { drawLayer(edge) }
                     }
@@ -248,140 +219,28 @@ private class SnapshotEdgeRuns(
     val size: Int get() = starts.size
 }
 
-/** 拉伸带烘焙结果：横向按相同颜色合并后的实色竖条，以及整条 1px 位图。 */
-internal class SnapshotEdgeBand(
-    val starts: IntArray,
-    val ends: IntArray,
-    val colors: IntArray,
-    val strip: ImageBitmap,
-    val width: Int,
-) {
-    val size: Int get() = starts.size
-}
-
-/** 分段数不超过该值时逐段 drawRect 更快；超过时整条位图一次拉伸更快。 */
-private const val MAX_BAND_RUNS_FOR_RECTS = 256
-
-/** 把 1px 高的拉伸带录一遍并取出每列颜色；需在源图层内容稳定后调用。 */
-internal suspend fun bakeSnapshotEdgeBand(
+/**
+ * 把底部取样环一次性录进 1px 高的图层并拿成位图条。
+ *
+ * 冻结快照（Android 上常为硬件位图）直接用 `drawImage` 进硬件图层，不做整图
+ * `readPixels` 回读；实时快照通过裁切重放源图层取样。结果都是可直接拉伸的 1px 位图。
+ */
+internal suspend fun bakeSnapshotEdgeStrip(
     layer: GraphicsLayer,
     snapshot: TransitionLayerSnapshot,
     shape: Shape,
     density: Density,
     layoutDirection: LayoutDirection,
-): SnapshotEdgeBand? {
+): ImageBitmap? {
     val source = snapshot.sourceBounds
     if (source.isEmpty) return null
     val width = source.width.toInt().coerceAtLeast(1)
     val outline = shape.createOutline(source.size, layoutDirection, density)
     val runs = snapshotEdgeRuns(source, outline, width) ?: return null
-    val frozen = snapshot.frozen
-    if (frozen != null) {
-        return withContext(Dispatchers.Default) {
-            bakeFrozenEdgeBand(frozen, runs, source, width)
-        }
-    }
     layer.record(density, layoutDirection, IntSize(width, 1)) {
         drawSnapshotEdgeRuns(snapshot, runs)
     }
-    val strip = layer.toImageBitmap()
-    val pixels = strip.toPixelMap()
-    return mergeSnapshotEdgeBand(width, IntArray(width) { x -> pixels[x, 0].toArgb() }, strip)
-}
-
-/** 从 frozen 快照按轮廓采样行直接取像素，在后台完成复制、合并与 1px 位图构建。 */
-private fun bakeFrozenEdgeBand(
-    frozen: ImageBitmap,
-    runs: SnapshotEdgeRuns,
-    source: Rect,
-    width: Int,
-): SnapshotEdgeBand? {
-    val frozenWidth = frozen.width
-    val frozenHeight = frozen.height
-    if (frozenWidth <= 0 || frozenHeight <= 0) return null
-    val sourceLeft = source.left.toInt()
-    val sourceTop = source.top.toInt()
-    var minY = frozenHeight
-    var maxY = -1
-    for (i in 0 until runs.size) {
-        val y = sourceTop + runs.sampleYs[i]
-        if (y in 0 until frozenHeight) {
-            if (y < minY) minY = y
-            if (y > maxY) maxY = y
-        }
-    }
-    if (maxY < minY) return null
-    val rows = maxY - minY + 1
-    val buffer = IntArray(frozenWidth * rows)
-    frozen.readPixels(buffer, 0, minY, frozenWidth, rows, 0, frozenWidth)
-    val colors = IntArray(width)
-    for (i in 0 until runs.size) {
-        val start = runs.starts[i]
-        val end = runs.ends[i]
-        val y = sourceTop + runs.sampleYs[i]
-        val rowOffset = if (y in minY..maxY) (y - minY) * frozenWidth else -1
-        val srcStart = sourceLeft + start + runs.dxs[i]
-        for (x in start until end) {
-            val sx = srcStart + (x - start)
-            colors[x] = if (rowOffset >= 0 && sx in 0 until frozenWidth) {
-                buffer[rowOffset + sx]
-            } else {
-                0
-            }
-        }
-    }
-    return mergeSnapshotEdgeBand(width, colors, strip = null)
-}
-
-private fun mergeSnapshotEdgeBand(
-    width: Int,
-    colors: IntArray,
-    strip: ImageBitmap?,
-): SnapshotEdgeBand {
-    val starts = IntArray(width)
-    val ends = IntArray(width)
-    val runColors = IntArray(width)
-    var count = 0
-    var runStart = 0
-    var runColor = colors[0]
-    for (x in 1 until width) {
-        val color = colors[x]
-        if (color != runColor) {
-            starts[count] = runStart
-            ends[count] = x
-            runColors[count] = runColor
-            count++
-            runStart = x
-            runColor = color
-        }
-    }
-    starts[count] = runStart
-    ends[count] = width
-    runColors[count] = runColor
-    count++
-    val finalStarts = starts.copyOf(count)
-    val finalEnds = ends.copyOf(count)
-    val finalColors = runColors.copyOf(count)
-    val finalStrip = strip ?: buildEdgeStrip(width, finalStarts, finalEnds, finalColors, count)
-    return SnapshotEdgeBand(finalStarts, finalEnds, finalColors, finalStrip, width)
-}
-
-/** 用已合并的实色段构建 1px 软件位图，供分段数过多时的单次 drawImage 拉伸。 */
-private fun buildEdgeStrip(
-    width: Int,
-    starts: IntArray,
-    ends: IntArray,
-    colors: IntArray,
-    count: Int,
-): ImageBitmap {
-    val strip = ImageBitmap(width, 1)
-    val canvas = Canvas(strip)
-    val paint = Paint()
-    for (i in 0 until count) {
-        paint.color = Color(colors[i])
-        canvas.drawRect(starts[i].toFloat(), 0f, ends[i].toFloat(), 1f, paint)
-    }
-    return strip
+    return runCatching { layer.toImageBitmap() }.getOrNull()
 }
 
 private fun snapshotEdgeRuns(

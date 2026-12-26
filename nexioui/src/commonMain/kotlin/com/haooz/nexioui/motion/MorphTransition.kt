@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.addOutline
@@ -479,6 +480,19 @@ internal class MorphClipShape(
     private var cachedLayoutDirection: LayoutDirection = LayoutDirection.Ltr
     private var cachedDensity: Float = Float.NaN
     private var cachedOutline: Outline? = null
+    private var cachedRoundedPath: Path? = null
+    private var cachedRoundedRect: RoundRect? = null
+
+    /** 复用同一个 Path 承接圆角裁剪，避免整页裁剪每帧新建路径；仅在同一轮廓变化前有效。 */
+    internal fun roundedClipPath(rect: RoundRect): Path {
+        val cached = cachedRoundedPath
+        if (cached != null && cachedRoundedRect == rect) return cached
+        val path = cached ?: Path().also { cachedRoundedPath = it }
+        path.reset()
+        path.addRoundRect(rect)
+        cachedRoundedRect = rect
+        return path
+    }
 
     override fun createOutline(
         size: Size,
@@ -1387,8 +1401,13 @@ fun Modifier.morphClip(morph: MorphTransition): Modifier = drawWithContent {
                 clipRect(r.left, r.top, r.right, r.bottom) { this@drawWithContent.drawContent() }
             }
         }
-        is Outline.Rounded -> clipPath(Path().apply { addRoundRect(outline.roundRect) }) {
-            this@drawWithContent.drawContent()
+        is Outline.Rounded -> {
+            val roundedShape = morph.clipShape as? MorphClipShape
+            val path = roundedShape?.roundedClipPath(outline.roundRect)
+                ?: Path().apply { addRoundRect(outline.roundRect) }
+            clipPath(path) {
+                this@drawWithContent.drawContent()
+            }
         }
         is Outline.Generic -> clipPath(outline.path) { this@drawWithContent.drawContent() }
     }

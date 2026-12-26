@@ -129,9 +129,12 @@ fun Modifier.morphSnapshotBackground(
         val strip = if (target == null) null else try {
             if (target.frozen == null) {
                 while (true) {
-                    snapshotFlow { morph.state.value.progress >= 1f }.first { it }
+                    // 等页面与背景缩放/模糊都落定后再烘焙，避开动画末尾帧上的主线程位图取样。
+                    snapshotFlow {
+                        morph.state.value.progress >= 1f && morph.backgroundSettled()
+                    }.first { it }
                     withFrameNanos { }
-                    if (morph.state.value.progress >= 1f) break
+                    if (morph.state.value.progress >= 1f && morph.backgroundSettled()) break
                 }
             }
             bakeSnapshotEdgeStrip(bandLayer, target, sourceShape, density, layoutDirection)

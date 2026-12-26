@@ -130,27 +130,42 @@ fun rememberDrivenMorphTransition(
     val clipShape = remember(screenCornerRadius, startCornerRadiusPx) {
         MorphClipShape(screenCornerRadius, startCornerRadiusPx, animState)
     }
-    val transition = MorphTransition(
-        state = animState,
-        clipShape = clipShape,
-        animating = remember { derivedStateOf { currentClosing() } },
-        backgroundScale = participation.backgroundScale,
-        backgroundBlur = participation.backgroundBlur,
-        rawBackgroundScale = rawBackgroundScaleState,
-        layerOrder = participant.orderState,
-        sourceScale = participation.sourceScale,
-        onClose = { onBeforeFinish ->
-            currentOnCloseRequest()
-            onBeforeFinish?.invoke()
-        },
-        onReopen = {
-            exclusions.promoteParticipant(participant)
-            currentOnReopen()
-        },
-        canReopenProvider = { currentCanReopen() && currentClosing() },
-        aboveBackdropBlurProvider = { exclusions.aboveBlur(participant) },
-        aboveBackdropDimProvider = { exclusions.aboveDim(participant) },
-    )
+    val animatingState = remember { derivedStateOf { currentClosing() } }
+    val transition = remember(
+        exclusions,
+        hideOwner,
+        animState,
+        clipShape,
+        animatingState,
+        participation,
+        participant,
+        rawBackgroundScaleState,
+    ) {
+        MorphTransition(
+            state = animState,
+            clipShape = clipShape,
+            animating = animatingState,
+            backgroundScale = participation.backgroundScale,
+            backgroundBlur = participation.backgroundBlur,
+            rawBackgroundScale = rawBackgroundScaleState,
+            layerOrder = participant.orderState,
+            sourceScale = participation.sourceScale,
+            onClose = { onBeforeFinish ->
+                currentOnCloseRequest()
+                onBeforeFinish?.invoke()
+            },
+            onReopen = {
+                exclusions.promoteParticipant(participant)
+                currentOnReopen()
+            },
+            canReopenProvider = { currentCanReopen() && currentClosing() },
+            aboveBackdropBlurProvider = { exclusions.aboveBlur(participant) },
+            aboveBackdropDimProvider = { exclusions.aboveDim(participant) },
+            backgroundSettled = {
+                currentScaleProg() >= 1f && currentBlurProg() >= 1f
+            },
+        )
+    }
 
     DisposableEffect(exclusions, hideOwner) {
         exclusions.setHiddenSources(hideOwner, currentSourceIds)

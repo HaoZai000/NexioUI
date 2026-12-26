@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.platform.isRenderEffectSupported
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
@@ -87,14 +88,17 @@ fun LiveMirroredMorphBackdrop(
     }
     var mirrorReady by remember { mutableStateOf(false) }
     val currentCovered = rememberUpdatedState(covered)
-    LaunchedEffect(recording.value) {
-        if (recording.value) {
-            do {
-                withFrameNanos { }
-            } while (recording.value && currentCovered.value())
-            if (recording.value) mirrorReady = true
-        } else {
-            mirrorReady = false
+    // 录制起止只在协程里观察，不在组合期订阅 recording，避免背景缩放归位那一帧触发重组。
+    LaunchedEffect(Unit) {
+        snapshotFlow { recording.value }.collectLatest { active ->
+            if (active) {
+                do {
+                    withFrameNanos { }
+                } while (recording.value && currentCovered.value())
+                if (recording.value) mirrorReady = true
+            } else {
+                mirrorReady = false
+            }
         }
     }
 
@@ -114,14 +118,7 @@ fun LiveMirroredMorphBackdrop(
                     }
                 },
         ) {
-            // 形变期间给实时内容套一层离屏合成层：内容没变时复用栅格结果，
-            // 镜像平铺只重放这一张纹理，不再每帧重放主页完整绘制命令；内容变化会正常失效重录。
-            val cachedLayer = if (recording.value) {
-                Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            } else {
-                Modifier
-            }
-            Box(modifier = Modifier.fillMaxSize().then(cachedLayer)) {
+            BackdropRecordingLayer(recording = { recording.value }) {
                 content()
             }
         }
@@ -215,6 +212,23 @@ fun LiveMirroredMorphBackdrop(
     }
 }
 
+/** 形变期间给实时内容套一层离屏合成层 */
+@Composable
+private fun BackdropRecordingLayer(
+    recording: () -> Boolean,
+    content: @Composable () -> Unit,
+) {
+    val active = recording()
+    val cachedLayer = if (active) {
+        Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    } else {
+        Modifier
+    }
+    Box(modifier = Modifier.fillMaxSize().then(cachedLayer)) {
+        content()
+    }
+}
+
 /**
  * 直接按 [morph] 的聚合背景状态驱动镜像背景。
  *
@@ -251,7 +265,7 @@ fun LiveMirroredMorphBackdrop(
         backgroundColor = resolvedBackground,
         dimAlpha = { morph.state.value.bgAlpha.morphDimAlpha(isDark, dimLightMax) },
         dimColor = resolvedDimColor,
-        covered = { morph.opaqueCovered.value },
+        covered = { morph.isOpaqueCovered() },
         content = content,
     )
 }

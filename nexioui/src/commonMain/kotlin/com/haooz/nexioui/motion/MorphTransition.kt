@@ -595,11 +595,24 @@ class MorphTransition internal constructor(
     private val canReopenProvider: () -> Boolean = { false },
     private val aboveBackdropBlurProvider: () -> Float = { 0f },
     private val aboveBackdropDimProvider: () -> Float = { 0f },
+    /** 展开时背景缩放与模糊是否都已落定（供快照拉伸带烘焙延后执行）。 */
+    internal val backgroundSettled: () -> Boolean = { true },
 ) {
     /** 协调器监听续开的入口。 */
     internal var reopenListener: (() -> Unit)? = null
 
-    internal val opaqueCovered = mutableStateOf(false)
+    /** 不透明覆盖状态提供方；由 `MorphOverlayPage` 登记，绘制期按需读取，不在组合期订阅。 */
+    private var opaqueCoveredState: State<Boolean>? = null
+
+    internal fun bindOpaqueCovered(state: State<Boolean>?) {
+        opaqueCoveredState = state
+    }
+
+    internal fun unbindOpaqueCovered(state: State<Boolean>) {
+        if (opaqueCoveredState === state) opaqueCoveredState = null
+    }
+
+    internal fun isOpaqueCovered(): Boolean = opaqueCoveredState?.value ?: false
 
     /** 当前是否处于可续开的退出动画中。 */
     val canReopen: Boolean get() = canReopenProvider()
@@ -670,10 +683,13 @@ fun rememberMorphTransition(
 ): MorphTransition {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val hasCardBounds = cardWidth > 0f && cardHeight > 0f && screenWidth > 0f
-    val openMillis = morphMillis(MORPH_OPEN_MILLIS, speed)
-    val openTransMillis = morphMillis(MORPH_OPEN_TRANS_MILLIS, speed)
-    val releaseMillis = morphMillis(MORPH_GESTURE_RELEASE_MILLIS, speed)
+    // 控制器与本地函数只创建一次，入参变化统一走 updatedState 实时读，避免重组时重建包装实例。
+    val speedState = rememberUpdatedState(speed)
+    val hasCardBoundsState = rememberUpdatedState(cardWidth > 0f && cardHeight > 0f && screenWidth > 0f)
+    val exitFadeState = rememberUpdatedState(exitFade)
+    fun openMillis(): Int = morphMillis(MORPH_OPEN_MILLIS, speedState.value)
+    fun openTransMillis(): Int = morphMillis(MORPH_OPEN_TRANS_MILLIS, speedState.value)
+    fun releaseMillis(): Int = morphMillis(MORPH_GESTURE_RELEASE_MILLIS, speedState.value)
 
     val initial = if (embedded) 1f else 0f
     val animProgress = remember { Animatable(initial) }
@@ -785,14 +801,14 @@ fun rememberMorphTransition(
             coroutineScope {
                 foldBackgroundFollow()
                 if (animProgress.value < 1f - MIN_PROGRESS) {
-                    val spec = resumeTween(animProgress.value, openMillis, OpenEase)
+                    val spec = resumeTween(animProgress.value, openMillis(), OpenEase)
                     launch { animProgress.animateTo(1f, spec) }
                 }
                 if (animTransY.value < 1f - MIN_PROGRESS) {
-                    val spec = resumeTween(animTransY.value, openTransMillis, TransOpenEase)
+                    val spec = resumeTween(animTransY.value, openTransMillis(), TransOpenEase)
                     launch { animTransY.animateTo(1f, spec) }
                 }
-                val scaleSpec = resumeTween(scaleProgress.value, openMillis, OpenEase)
+                val scaleSpec = resumeTween(scaleProgress.value, openMillis(), OpenEase)
                 if (gestureProgress.value > 0f || scaleProgress.value < 1f) {
                     launch { scaleProgress.animateTo(1f, scaleSpec) }
                 }
@@ -803,7 +819,7 @@ fun rememberMorphTransition(
                             1f,
                             resumeTween(
                                 backgroundScaleProgress.value,
-                                morphMillis(MORPH_BACKGROUND_SCALE_OPEN_MILLIS, speed),
+                                morphMillis(MORPH_BACKGROUND_SCALE_OPEN_MILLIS, speedState.value),
                                 OobeQuartOutEasing,
                             ),
                         )
@@ -815,7 +831,7 @@ fun rememberMorphTransition(
                             1f,
                             resumeTween(
                                 backgroundBlurProgress.value,
-                                morphMillis(MORPH_OPEN_MILLIS, speed),
+                                morphMillis(MORPH_OPEN_MILLIS, speedState.value),
                                 OobeQuartOutEasing,
                             ),
                         )
@@ -828,7 +844,7 @@ fun rememberMorphTransition(
     }
 
     /** 标记一次几何交接，按 [durationMillis] 收敛残差。 */
-    fun startHandoff(durationMillis: Int = releaseMillis, easing: Easing = LinearEasing) {
+    fun startHandoff(durationMillis: Int = releaseMillis(), easing: Easing = LinearEasing) {
         // 连续换几何时只保留最新一段驱动权重。
         handoffJob?.cancel()
         handoffPending[0] = true
@@ -843,7 +859,7 @@ fun rememberMorphTransition(
 
     /** 播放退出形变；[onBeforeFinish] 在动画结束、`onBack` 之前调用。 */
     fun playClose(onBeforeFinish: (() -> Unit)?) {
-        if (!hasCardBounds) {
+        if (!hasCardBoundsState.value) {
             currentOnBackStart()
             onBeforeFinish?.invoke()
             currentOnBack()
@@ -869,21 +885,23 @@ fun rememberMorphTransition(
         if (wasReopening || !fromGesture) startHandoff()
         currentOnBackStart()
 
+        val speedNow = speedState.value
+        val exitFadeNow = exitFadeState.value
         val exitMark = TimeSource.Monotonic.markNow()
         val exitSpec = spring(
             dampingRatio = EXIT_SPRING_DAMPING,
-            stiffness = EXIT_SPRING_STIFFNESS * speed * speed,
+            stiffness = EXIT_SPRING_STIFFNESS * speedNow * speedNow,
             visibilityThreshold = EXIT_SPRING_THRESHOLD,
         )
         val exitTransSpec = spring(
             dampingRatio = EXIT_TRANS_SPRING_DAMPING,
-            stiffness = EXIT_TRANS_SPRING_STIFFNESS * speed * speed,
+            stiffness = EXIT_TRANS_SPRING_STIFFNESS * speedNow * speedNow,
             visibilityThreshold = EXIT_SPRING_THRESHOLD,
         )
         val closeTotalMillis = maxOf(
-            releaseMillis,
-            morphMillis(MORPH_BACKGROUND_SCALE_EXIT_MILLIS, speed),
-            morphMillis(MORPH_EXIT_BLUR_MILLIS, speed),
+            releaseMillis(),
+            morphMillis(MORPH_BACKGROUND_SCALE_EXIT_MILLIS, speedNow),
+            morphMillis(MORPH_EXIT_BLUR_MILLIS, speedNow),
             settleMillis(animProgress.value, animProgress.velocity, exitSpec),
             settleMillis(animTransY.value, animTransY.velocity, exitTransSpec),
             settleMillis(scaleProgress.value, scaleProgress.velocity, exitSpec),
@@ -894,7 +912,7 @@ fun rememberMorphTransition(
             if (!fromGesture && gestureProgress.value > 0f) gestureProgress.snapTo(0f)
             coroutineScope {
                 // 按退出总进度驱动交接；关闭时源卡保持隐藏到卸载。
-                if (exitFade) {
+                if (exitFadeNow) {
                     launch {
                         animate(
                             initialValue = 0f,
@@ -912,12 +930,12 @@ fun rememberMorphTransition(
                         exitFadeAlphaState.floatValue = 0f
                     }
                 }
-                launch { gestureProgress.animateTo(0f, tween(releaseMillis)) }
+                launch { gestureProgress.animateTo(0f, tween(releaseMillis())) }
                 launch {
                     backgroundScaleProgress.animateTo(
                         0f,
                         tween(
-                            morphMillis(MORPH_BACKGROUND_SCALE_EXIT_MILLIS, speed),
+                            morphMillis(MORPH_BACKGROUND_SCALE_EXIT_MILLIS, speedNow),
                             easing = OobeCubicOutEasing,
                         ),
                     )
@@ -925,19 +943,19 @@ fun rememberMorphTransition(
                 launch {
                     backgroundBlurProgress.animateTo(
                         0f,
-                        tween(morphMillis(MORPH_EXIT_BLUR_MILLIS, speed), easing = OobeCubicOutEasing),
+                        tween(morphMillis(MORPH_EXIT_BLUR_MILLIS, speedNow), easing = OobeCubicOutEasing),
                     )
                 }
                 launch { scaleProgress.animateTo(0f, exitSpec) }
                 launch { animProgress.animateTo(0f, exitSpec) }
                 launch { animTransY.animateTo(0f, exitTransSpec) }
             }
-            val backgroundTotal = morphMillis(MORPH_BACKGROUND_SCALE_EXIT_MILLIS, speed)
+            val backgroundTotal = morphMillis(MORPH_BACKGROUND_SCALE_EXIT_MILLIS, speedNow)
             val backgroundTail = backgroundTotal - exitMark.elapsedNow().inWholeMilliseconds
             if (backgroundTail > 0) delay(backgroundTail.milliseconds)
             gestureMidOpen = false
             onBeforeFinish?.invoke()
-            if (exitFade) {
+            if (exitFadeNow) {
                 if (sourcesHidden) setSourcesHidden(false)
                 exitFadeAlphaState.floatValue = 0f
             }
@@ -971,7 +989,7 @@ fun rememberMorphTransition(
             return
         }
         // 续开可被手势打断，收起中保持阻止。
-        if (!hasCardBounds) return
+        if (!hasCardBoundsState.value) return
         if (animatingState.value && !reopening) return
         if (!currentPredictiveBackEnabled()) return
         if (gestureSkipped) return
@@ -1033,7 +1051,7 @@ fun rememberMorphTransition(
         gestureSkipped = false
         holdAnchor = false
         currentOnReopen()
-        val remainMillis = resumeOnCurve(animProgress.value, openMillis, OpenEase).first
+        val remainMillis = resumeOnCurve(animProgress.value, openMillis(), OpenEase).first
         settleJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             gestureProgress.stop()
             gestureProgress.snapTo(0f)
@@ -1046,18 +1064,18 @@ fun rememberMorphTransition(
             closeFromGesture = false
             coroutineScope {
                 launch {
-                    animProgress.animateTo(1f, resumeTween(animProgress.value, openMillis, OpenEase))
+                    animProgress.animateTo(1f, resumeTween(animProgress.value, openMillis(), OpenEase))
                 }
                 launch {
-                    animTransY.animateTo(1f, resumeTween(animTransY.value, openTransMillis, TransOpenEase))
+                    animTransY.animateTo(1f, resumeTween(animTransY.value, openTransMillis(), TransOpenEase))
                 }
-                launch { scaleProgress.animateTo(1f, resumeTween(scaleProgress.value, openMillis, OpenEase)) }
+                launch { scaleProgress.animateTo(1f, resumeTween(scaleProgress.value, openMillis(), OpenEase)) }
                 launch {
                     backgroundScaleProgress.animateTo(
                         1f,
                         resumeTween(
                             backgroundScaleProgress.value,
-                            morphMillis(MORPH_BACKGROUND_SCALE_OPEN_MILLIS, speed),
+                            morphMillis(MORPH_BACKGROUND_SCALE_OPEN_MILLIS, speedState.value),
                             OobeQuartOutEasing,
                         ),
                     )
@@ -1067,7 +1085,7 @@ fun rememberMorphTransition(
                         1f,
                         resumeTween(
                             backgroundBlurProgress.value,
-                            morphMillis(MORPH_OPEN_MILLIS, speed),
+                            morphMillis(MORPH_OPEN_MILLIS, speedState.value),
                             OobeQuartOutEasing,
                         ),
                     )
@@ -1093,13 +1111,13 @@ fun rememberMorphTransition(
         holdAnchor = false
         setSourcesHidden(true)
         exitFadeAlphaState.floatValue = 1f
-        if (embedded) {
+        if (embeddedState.value) {
             scaleProgress.snapTo(1f)
             animProgress.snapTo(1f)
             animTransY.snapTo(1f)
             return@LaunchedEffect
         }
-        if (!hasCardBounds) return@LaunchedEffect
+        if (!hasCardBoundsState.value) return@LaunchedEffect
         if (animatingState.value) return@LaunchedEffect
         val signal = autoStartSignalState.value
         if (signal != null) {
@@ -1113,19 +1131,22 @@ fun rememberMorphTransition(
             if (!autoStart) return@LaunchedEffect
             withFrameNanos { }
         }
-        launch { scaleProgress.animateTo(1f, tween(openMillis, easing = OpenEase)) }
-        launch { animProgress.animateTo(1f, tween(openMillis, easing = OpenEase)) }
-        launch { animTransY.animateTo(1f, tween(openTransMillis, easing = TransOpenEase)) }
+        launch { scaleProgress.animateTo(1f, tween(openMillis(), easing = OpenEase)) }
+        launch { animProgress.animateTo(1f, tween(openMillis(), easing = OpenEase)) }
+        launch { animTransY.animateTo(1f, tween(openTransMillis(), easing = TransOpenEase)) }
         launch {
             backgroundScaleProgress.animateTo(
                 1f,
-                tween(morphMillis(MORPH_BACKGROUND_SCALE_OPEN_MILLIS, speed), easing = OobeQuartOutEasing),
+                tween(
+                    morphMillis(MORPH_BACKGROUND_SCALE_OPEN_MILLIS, speedState.value),
+                    easing = OobeQuartOutEasing,
+                ),
             )
         }
         launch {
             backgroundBlurProgress.animateTo(
                 1f,
-                tween(morphMillis(MORPH_OPEN_MILLIS, speed), easing = OobeQuartOutEasing),
+                tween(morphMillis(MORPH_OPEN_MILLIS, speedState.value), easing = OobeQuartOutEasing),
             )
         }
     }
@@ -1265,26 +1286,41 @@ fun rememberMorphTransition(
         MorphClipShape(screenCornerRadius, startCornerRadiusPx, animState)
     }
 
-    val transition = MorphTransition(
-        state = animState,
-        clipShape = clipShape,
-        animating = animatingState,
-        backgroundScale = participation.backgroundScale,
-        backgroundBlur = participation.backgroundBlur,
-        rawBackgroundScale = rawBackgroundScaleState,
-        layerOrder = participant.orderState,
-        sourceScale = participation.sourceScale,
-        exitFadeAlpha = exitFadeAlphaState,
-        onClose = { playClose(it) },
-        onReopen = {
-            exclusions.promoteParticipant(participant)
-            reopen()
-        },
-        canReopenProvider = { closing && !reopening },
-        // 即使本页已落定，新的上层形变仍需压暗并模糊本页。
-        aboveBackdropBlurProvider = { exclusions.aboveBlur(participant) },
-        aboveBackdropDimProvider = { exclusions.aboveDim(participant) },
-    )
+    val transition = remember(
+        animState,
+        clipShape,
+        animatingState,
+        participation,
+        participant,
+        rawBackgroundScaleState,
+        exitFadeAlphaState,
+        exclusions,
+        hideOwner,
+    ) {
+        MorphTransition(
+            state = animState,
+            clipShape = clipShape,
+            animating = animatingState,
+            backgroundScale = participation.backgroundScale,
+            backgroundBlur = participation.backgroundBlur,
+            rawBackgroundScale = rawBackgroundScaleState,
+            layerOrder = participant.orderState,
+            sourceScale = participation.sourceScale,
+            exitFadeAlpha = exitFadeAlphaState,
+            onClose = { playClose(it) },
+            onReopen = {
+                exclusions.promoteParticipant(participant)
+                reopen()
+            },
+            canReopenProvider = { closing && !reopening },
+            // 即使本页已落定，新的上层形变仍需压暗并模糊本页。
+            aboveBackdropBlurProvider = { exclusions.aboveBlur(participant) },
+            aboveBackdropDimProvider = { exclusions.aboveDim(participant) },
+            backgroundSettled = {
+                backgroundScaleProgress.value >= 1f && backgroundBlurProgress.value >= 1f
+            },
+        )
+    }
     // 仅层序最高的参与者处理返回，避免下层或退出中的会话抢占。
     navigationBackState.handler(
         enabled = !embedded && exclusions.isTopParticipant(participant),
@@ -1293,7 +1329,7 @@ fun rememberMorphTransition(
             when {
                 animatingState.value && !reopening -> Unit
                 currentInterceptBack() -> settleBack()
-                !hasCardBounds -> {
+                !hasCardBoundsState.value -> {
                     currentOnBackStart()
                     currentOnBack()
                 }
@@ -1303,9 +1339,11 @@ fun rememberMorphTransition(
     )
 
     // 形变生命周期内隐藏源卡；交接淡出开始时恢复源卡绘制。
-    val hiddenSourceIds: Set<Any> = if (sourcesHidden) sourceIdsState.value else emptySet()
+    // 只挂在 effect 里读状态，不在组合期订阅，避免退出淡出起点把整页拖进重组。
+    fun currentHiddenSourceIds(): Set<Any> =
+        if (sourcesHidden) sourceIdsState.value else emptySet()
     DisposableEffect(exclusions, hideOwner) {
-        exclusions.setHiddenSources(hideOwner, hiddenSourceIds)
+        exclusions.setHiddenSources(hideOwner, currentHiddenSourceIds())
         onDispose {
             exclusions.clearHiddenSources(hideOwner)
             exclusions.unregisterMorph(hideOwner)
@@ -1314,7 +1352,7 @@ fun rememberMorphTransition(
     }
     // 登记续开监听与自动并行参与者。
     SideEffect {
-        exclusions.setHiddenSources(hideOwner, hiddenSourceIds)
+        exclusions.setHiddenSources(hideOwner, currentHiddenSourceIds())
         exclusions.registerMorph(hideOwner, sourceIdsState.value, transition)
         exclusions.registerParticipant(participant)
     }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -111,10 +112,10 @@ fun MorphOverlayPage(
                 morph.state.value.contentAlpha >= 1f
         }
     }
-    // 组合阶段直接写入：状态只在 true/false 翻转时通知绘制层，且赶在当帧绘制前生效。
-    morph.opaqueCovered.value = coversScreen.value
-    DisposableEffect(morph) {
-        onDispose { morph.opaqueCovered.value = false }
+    // 只登记状态引用，不在组合期读值；背景与退出命中在绘制期按需读取，赶在当帧绘制前生效。
+    SideEffect { morph.bindOpaqueCovered(coversScreen) }
+    DisposableEffect(morph, coversScreen) {
+        onDispose { morph.unbindOpaqueCovered(coversScreen) }
     }
     val pageModifier = Modifier.morphPage(morph, dimColor, dimLightMax, overlayBlurDp)
     val surfaceModifier = if (snapshot != null && sourceShape != null) {

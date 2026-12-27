@@ -2,6 +2,23 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.2.3] - 2026-12-27
+
+### 修复
+
+- **常驻浮层落定后继续压暗模糊下层**：`aboveBlur` / `aboveDim` 改按 `contributesToBackdrop()` 判定（包含 `contributesWhenInactive` 的常驻浮层），常驻浮层落定后继续对下层叠加压暗与模糊；普通路由页落定后不再参与。`MorphSourceExclusionTest` 补充回归断言。
+- **落定判断改为严格到 1**：`isActive`、`LiveMirroredMorphBackdrop` 录制条件与快照拉伸带烘焙等待等处的 `>= 0.999f` 改为 `>= 1f`，避免弹簧尾部尚未落定就提前退出活动态或提前烘焙。
+
+### 性能
+
+- **隔离形变生命周期状态读取**：`rememberMorphTransition` / `rememberDrivenMorphTransition` 的 `MorphTransition` 实例改由 `remember` 创建并只创建一次，入参经 `rememberUpdatedState` 实时读取；`LiveMirroredMorphBackdrop` 的录制开关改由协程 `snapshotFlow` 观察并抽出 `BackdropRecordingLayer`，`ExitPassthrough` 不在组合期读 `active()`，`MorphOverlayPage` 的 `opaqueCovered` 改为状态引用绑定（`bindOpaqueCovered` / `unbindOpaqueCovered`）。退出淡出、背景缩放归位等生命周期翻转不再把页面与宿主拖进重组。
+- **实时快照拉伸带延后至背景落定后烘焙**：`morphSnapshotBackground` 等页面进度与背景缩放、模糊都落定（`backgroundSettled`）后再烘焙 1px 位图条，避开展开末尾帧上的主线程位图取样。
+- **圆角裁剪路径复用**：`MorphClipShape` 缓存圆角矩形对应的 `Path`，`Modifier.morphClip` 的圆角轮廓裁剪复用同一路径，不再逐帧新建 `Path`。
+
+### 文档
+
+- `AGENT.md` 按 NexioSchedule 实际调用重写组件规范（组件用法、红线与速查表）。
+
 ## [0.2.2] - 2026-12-25
 
 ### 性能

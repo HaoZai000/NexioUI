@@ -139,6 +139,9 @@ internal fun DropdownSubmenuPanel(
     menuFraction: () -> Float = { 1f },
     anchorTopPx: Float = 0f,
     anchorOffsetRemainderPx: Float = 0f,
+    pressedScale: Float = GlassDragPressScale,
+    pressProgress: (() -> Float)? = null,
+    pressOrigin: ((width: Float, height: Float) -> TransformOrigin)? = null,
     collapsedHeightPx: Float,
     panelWidth: Dp = PanelWidth,
     contentVerticalPadding: Dp = SubmenuContentVerticalPadding,
@@ -279,11 +282,12 @@ internal fun DropdownSubmenuPanel(
             // 形变必须在 clip 之外，否则拉伸会被裁掉。
             .dropdownPanelDragTransform(
                 fraction = progress,
-                pressProgress = { (dragState?.press ?: 0f) * activeGate.value },
+                pressProgress = pressProgress ?: {
+                    (dragState?.press ?: 0f) * activeGate.value
+                },
                 dragOffset = { (dragState?.submenuOffset ?: Offset.Zero) * activeGate.value },
-                // 二级高度随收起变小，按压放大跟着整体缩放会越缩越小；
-                // 这里只保留跟手拉伸，交接时尺寸不变。
-                pressScale = 0f,
+                pressScale = pressedScale,
+                pressOrigin = pressOrigin,
             )
             // 阴影画在 clip 之外，强度跟材质同一条时间线。
             .drawBehind {

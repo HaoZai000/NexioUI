@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -706,8 +707,10 @@ fun Modifier.dropdownPanelDragTransform(
     fraction: () -> Float,
     pressProgress: () -> Float,
     dragOffset: () -> Offset,
-    /** 按压缩放量；高度会随动画变化的面板传 0，避免缩小过程中整体被放大。 */
+    /** 按压缩放量；父层已统一缩放时可传 0，避免重复放大。 */
     pressScale: Float = GlassDragPressScale,
+    /** 按压缩放锚点；默认沿用图层中心。 */
+    pressOrigin: ((width: Float, height: Float) -> TransformOrigin)? = null,
 ): Modifier = composed {
     glassTransform {
         val transform = computeDragTransform(
@@ -722,6 +725,9 @@ fun Modifier.dropdownPanelDragTransform(
         scaleY = transform.scaleY
         translationX = transform.translationX
         translationY = transform.translationY
+        if (pressOrigin != null) {
+            transformOrigin = pressOrigin(size.width, size.height)
+        }
     }
 }
 

@@ -821,6 +821,8 @@ fun MorphDropdownMenu(
                     )
                 }
                 val insetPx = with(LocalDensity.current) { SubmenuContentVerticalPadding.toPx() }
+                val targetHeightPx = with(LocalDensity.current) { targetHeight.toPx() }
+                val submenuSlidePx = with(LocalDensity.current) { 8.dp.toPx() }
 
                 // 锚点固定、单向生长：向下贴行顶边，向上贴行底边，各让开一个内容内边距。
 
@@ -849,6 +851,19 @@ fun MorphDropdownMenu(
                     },
                     contentAlpha = { submenuQuickFade() },
                     dragState = dragSelectState,
+                    // 交接给一级后仍保持按住放大，直到二级收起完；收起过程不再缩回 1。
+                    pressProgress = { dragSelectState.press },
+                    // 缩放锚到一级面板中心（包含展开让位的 8dp），越靠下的行才不会越偏下。
+                    pressOrigin = { _, height ->
+                        val slide = if (expandUpward) -submenuSlidePx else submenuSlidePx
+                        val openSlide = slide * submenuProgress.value.coerceIn(0f, 1f)
+                        val pivotY = if (expandUpward) {
+                            height + upOffsetPx - openSlide - targetHeightPx / 2f
+                        } else {
+                            targetHeightPx / 2f - (downOffsetPx + openSlide)
+                        }
+                        TransformOrigin(0.5f, if (height > 0f) pivotY / height else 0.5f)
+                    },
                     shadowAlpha = {
                         val p = submenuProgress.value
                         val base = dropdownSubmenuMaterialAlpha(p, submenuOpen) * submenuQuickFade()
@@ -976,7 +991,9 @@ fun MorphDropdownMenuItem(
             .padding(horizontal = 8.dp)
             .clip(ContinuousRoundedRectangle(17.dp))
             .onGloballyPositioned { coordinates ->
-                rowMetrics[0] = dragSelect?.panelCoordinates
+                // 用按压缩放层内部的坐标节点换算：panelCoordinates 在缩放层外，
+                // 直接相对它会带上按压缩放矩阵，锚点越靠下偏移越大。
+                rowMetrics[0] = dragSelect?.firstLevelHighlightCoordinates
                     ?.localPositionOf(coordinates, Offset.Zero)?.y
                     ?: (coordinates.boundsInRoot().top - (dragSelect?.panelTopInRoot ?: 0f))
                 rowMetrics[1] = coordinates.size.height.toFloat()

@@ -278,6 +278,8 @@ data class MorphAnimState(
     val midOpen: Boolean = false,
     val midOpenFade: Float = 0f,
     val shapeScale: Float = 1f,
+    /** 源卡横纵比是否比屏幕更狭长：此情形首帧可见区会高于页面布局高度，不能按布局高度收口。 */
+    val tallSource: Boolean = false,
 )
 
 /** 单帧求解输入。 */
@@ -346,6 +348,7 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
         .coerceIn(0f, HOLD_RADIUS_END_PROGRESS)
 
     val cardRatio = cardWidth / screenWidth
+    val tallSource = cardHeight > screenHeight * cardRatio
     val sizeP = p + if (p < 0f) -p * EXIT_OVERSHOOT_SHRINK_GAIN else 0f
     val scaleRaw = morphScale(cardRatio, scaleProgress, p)
     val scale = (
@@ -446,6 +449,12 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
         }
         midOpen -> frozenLayerClip * scale * midOpenFade + clipHeight * (1f - midOpenFade)
         gestureActive -> frozenLayerClip * scale
+        // 狭长源卡手势松手：从手势冻结裁切连续过渡回正常收起裁切，避免提交首帧跳变。
+        closeFromGesture && gesture > 0f && tallSource -> {
+            val remain = (gesture / releaseGesture.coerceAtLeast(MIN_PROGRESS)).coerceIn(0f, 1f)
+            val frozenRaw = frozenLayerClip * scale
+            frozenRaw + (clipHeight - frozenRaw) * (1f - remain)
+        }
         else -> clipHeight * scale * gesture + clipHeight * (1f - gesture)
     }
 
@@ -464,6 +473,7 @@ internal fun solveMorphFrame(frame: MorphFrame): MorphAnimState = with(frame) {
         midOpen = midOpen,
         midOpenFade = midOpenFade,
         shapeScale = shapeScale,
+        tallSource = tallSource,
     )
 }
 
@@ -526,7 +536,12 @@ internal class MorphClipShape(
     ): Outline {
         val holdEnd = s.hold.coerceIn(0f, HOLD_RADIUS_END_PROGRESS)
 
-        val bottom = if (s.progress >= 1f && s.gesture <= 0f) {
+        val bottom = if (s.tallSource) {
+            // 源卡比屏幕更狭长时，起手可见高度（clipBottom）会长于页面布局高度；
+            // 回弹到 progress=1 但 scale 仍小于 1 时也不能夹到 size.height，
+            // 否则可见高度会被按 scale 压短再弹回，出现回弹钳制跳变。
+            s.clipBottom.coerceAtLeast(0f)
+        } else if (s.progress >= 1f && s.gesture <= 0f) {
             size.height
         } else {
             s.clipBottom.coerceIn(0f, size.height)

@@ -2,11 +2,8 @@ package com.haooz.nexioui.motion
 
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.CacheDrawScope
@@ -16,6 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
@@ -24,7 +22,6 @@ import androidx.compose.ui.graphics.PathHitTester
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
@@ -33,15 +30,10 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
-import kotlin.math.ceil
 import kotlin.math.sqrt
 
 /**
@@ -116,40 +108,17 @@ fun Modifier.morphSnapshotBackground(
     snapshot: TransitionLayerSnapshot?,
     background: Color,
     sourceShape: Shape,
-): Modifier {
-    val density = LocalDensity.current
-    val layoutDirection = LocalLayoutDirection.current
-    val bandLayer = rememberGraphicsLayer()
-    val bandState = remember(snapshot, sourceShape, density, layoutDirection) {
-        mutableStateOf<ImageBitmap?>(null)
-    }
-    // 底部像素拉伸一次性烘焙成 1px 高的 GPU 位图条，绘制期只用一次 drawImage 纵向放大
-    LaunchedEffect(snapshot, sourceShape, density, layoutDirection) {
-        val target = snapshot
-        val strip = if (target == null) null else try {
-            if (target.frozen == null) {
-                while (true) {
-                    // 等页面与背景缩放/模糊都落定后再烘焙，避开动画末尾帧上的主线程位图取样。
-                    snapshotFlow {
-                        morph.state.value.progress >= 1f && morph.backgroundSettled()
-                    }.first { it }
-                    withFrameNanos { }
-                    if (morph.state.value.progress >= 1f && morph.backgroundSettled()) break
-                }
-            }
-            bakeSnapshotEdgeStrip(bandLayer, target, sourceShape, density, layoutDirection)
-        } catch (t: Throwable) {
-            if (t is CancellationException) throw t
-            null
+): Modifier = drawWithCache {
+    // 底部 1px 拉伸条与裁切源卡均缓存在 Offscreen GraphicsLayer（GPU 纹理），
+    // 不再在进入首帧调 layer.toImageBitmap() 创建 ImageReader 触发同步 RenderThread 停顿。
+    val drawSource = snapshot?.let { morphSnapshotPainter(it, sourceShape) }
+    onDrawBehind {
+        val clipBottom = morph.state.value.clipBottom
+        if (background.alpha > 0f) {
+            // 源卡比屏幕狭长时可见区会伸到页面布局高度之外，底色同步铺到裁切底边。
+            drawRect(background, size = Size(size.width, maxOf(size.height, clipBottom)))
         }
-        bandState.value = strip
-    }
-    return drawWithCache {
-        val drawSource = snapshot?.let { morphSnapshotPainter(it, sourceShape) { bandState.value } }
-        onDrawBehind {
-            if (background.alpha > 0f) drawRect(background)
-            drawSource?.invoke(this, morph.state.value.clipBottom)
-        }
+        drawSource?.invoke(this, clipBottom)
     }
 }
 
@@ -157,16 +126,12 @@ fun Modifier.morphSnapshotBackground(
  * 快照贴图 + 轮廓外按底边取样纵向拉伸，把可见区铺成一块完整的快照层（长高后多出来的
  * 区域、圆角 / 胶囊上半部轮廓外的缺口都由拉伸带兜住，可见区不透明、不会透出背面）。
  *
- * 拉伸带是预先烘焙好的 1px 高 [ImageBitmap]，每帧只做一次 `drawImage` 纵向拉伸；
- * 烘焙完成前（仅实时快照）退回图层重放兜底。
- *
+ * 拉伸带与按 [shape] 预裁切的源卡都缓存在离屏 GPU 图层中，每帧只做图层重放；
  * [shape] 必须与抓取快照时的圆角一致，否则贴图与拉伸带的边界会错开。
- * [band] 返回烘焙好的 1px 拉伸条；尚未就绪（或烘焙失败）时按需退回图层重放。
  */
 internal fun CacheDrawScope.morphSnapshotPainter(
     snapshot: TransitionLayerSnapshot,
     shape: Shape,
-    band: () -> ImageBitmap? = { null },
 ): (DrawScope.(Float) -> Unit)? {
     val source = snapshot.sourceBounds
     if (source.isEmpty || size.isEmpty()) return null
@@ -174,35 +139,35 @@ internal fun CacheDrawScope.morphSnapshotPainter(
     val path = Path().apply { addOutline(outline) }
     val factor = size.width / source.width
     val width = source.width.toInt().coerceAtLeast(1)
-    val edge = if (band() == null && snapshot.frozen == null) {
-        snapshotEdgeRuns(source, outline, width)?.let { runs ->
-            obtainGraphicsLayer().also { layer ->
-                layer.record(size = IntSize(width, 1)) { drawSnapshotEdgeRuns(snapshot, runs) }
+    val height = source.height.toInt().coerceAtLeast(1)
+    // 读取 snapshot.frozen 建立缓存依赖，冻结位图异步就绪后自动重录拉伸条与裁切源卡。
+    snapshot.frozen
+    val edge = snapshotEdgeRuns(source, outline, width)?.let { runs ->
+        obtainGraphicsLayer().also { layer ->
+            layer.compositingStrategy = CompositingStrategy.Offscreen
+            layer.record(size = IntSize(width, 1)) { drawSnapshotEdgeRuns(snapshot, runs) }
+        }
+    }
+    // 源卡片按 G2 sourceShape 在原始尺寸一次性离屏裁切：避免随形变缩放每帧重新生成
+    // 缩放后的圆角路径遮罩并重复 Texture upload。
+    val clippedSource = obtainGraphicsLayer().also { layer ->
+        layer.compositingStrategy = CompositingStrategy.Offscreen
+        layer.record(size = IntSize(width, height)) {
+            clipPath(path) {
+                translate(-source.left, -source.top) { drawSnapshot(snapshot) }
             }
         }
-    } else null
+    }
     return { clipBottom ->
-        val bottom = clipBottom.coerceIn(0f, size.height) / factor
+        // 不夹到 size.height：源卡比屏幕狭长时首帧快照整体高于页面布局高度，需完整绘制。
+        val bottom = clipBottom.coerceAtLeast(0f) / factor
         if (bottom > 0f) {
             scale(factor, factor, pivot = Offset.Zero) {
                 clipRect(right = source.width, bottom = bottom) {
-                    val strip = band()
-                    if (strip != null) {
-                        val height = ceil(bottom).coerceAtLeast(1f).toInt().coerceAtLeast(1)
-                        drawImage(
-                            image = strip,
-                            srcOffset = IntOffset(0, 0),
-                            srcSize = IntSize(strip.width, 1),
-                            dstOffset = IntOffset(0, 0),
-                            dstSize = IntSize(strip.width, height),
-                            filterQuality = FilterQuality.None,
-                        )
-                    } else if (edge != null) {
+                    if (edge != null) {
                         scale(1f, bottom, pivot = Offset.Zero) { drawLayer(edge) }
                     }
-                    clipPath(path) {
-                        translate(-source.left, -source.top) { drawSnapshot(snapshot) }
-                    }
+                    drawLayer(clippedSource)
                 }
             }
         }
@@ -216,30 +181,6 @@ private class SnapshotEdgeRuns(
     val sampleYs: IntArray,
 ) {
     val size: Int get() = starts.size
-}
-
-/**
- * 把底部取样环一次性录进 1px 高的图层并拿成位图条。
- *
- * 冻结快照（Android 上常为硬件位图）直接用 `drawImage` 进硬件图层，不做整图
- * `readPixels` 回读；实时快照通过裁切重放源图层取样。结果都是可直接拉伸的 1px 位图。
- */
-internal suspend fun bakeSnapshotEdgeStrip(
-    layer: GraphicsLayer,
-    snapshot: TransitionLayerSnapshot,
-    shape: Shape,
-    density: Density,
-    layoutDirection: LayoutDirection,
-): ImageBitmap? {
-    val source = snapshot.sourceBounds
-    if (source.isEmpty) return null
-    val width = source.width.toInt().coerceAtLeast(1)
-    val outline = shape.createOutline(source.size, layoutDirection, density)
-    val runs = snapshotEdgeRuns(source, outline, width) ?: return null
-    layer.record(density, layoutDirection, IntSize(width, 1)) {
-        drawSnapshotEdgeRuns(snapshot, runs)
-    }
-    return runCatching { layer.toImageBitmap() }.getOrNull()
 }
 
 private fun snapshotEdgeRuns(

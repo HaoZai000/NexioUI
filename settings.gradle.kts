@@ -58,7 +58,8 @@ include(":gallery")
 
 // 本地有 SoftGlass 源码时走复合构建，否则回落到 JitPack 坐标。
 val softglassSource = file("../softglass")
-if (softglassSource.resolve("build.gradle.kts").exists()) {
+// 被其它复合构建（如 Pexiov）includeBuild 时沿用宿主构建的 SoftGlass 替换，避免重复替换同一模块。
+if (gradle.parent == null && softglassSource.resolve("build.gradle.kts").exists()) {
     includeBuild(softglassSource) {
         dependencySubstitution {
             substitute(module("com.github.HaoZai000.SoftGlass:softglass")).using(project(":"))

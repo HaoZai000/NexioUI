@@ -251,7 +251,17 @@ fun ProgressiveBlurTopBar(
                                 fullBlurFraction = 0f,
                                 effects = {},         // 顶栏渐隐由 fadeHeight 负责
                             ),
-                    )
+                    ) {
+                        // 与 AGSL 主 pass 同口径的表面色混色：mix(color, tint, tintIntensity * u)。
+                        // COUI 分支只做纯模糊，不补这层的话 tintIntensity 相当于被忽略（恒为 0）。
+                        if (tintIntensity > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(couiTintBrush(tintColor, tintIntensity)),
+                            )
+                        }
+                    }
                 }
                 // 兜底仍走渐变遮罩：模糊能力缺失时不降级为纯色
                 else -> {
@@ -262,6 +272,20 @@ fun ProgressiveBlurTopBar(
         content()
     }
 }
+
+/**
+ * COUI 分支的表面色混色渐变：与 AGSL 主 pass 的 `mix(color, tint, tintIntensity * u)` 对齐，
+ * u = 1 - smoothstep(0, 1, t)，顶部按 [tintIntensity] 混入 [tintColor]，向下平滑收到 0。
+ */
+private fun couiTintBrush(tintColor: Color, tintIntensity: Float): Brush = Brush.verticalGradient(
+    colorStops = arrayOf(
+        0.0f to tintColor.copy(alpha = tintIntensity),
+        0.25f to tintColor.copy(alpha = tintIntensity * 0.84375f),
+        0.5f to tintColor.copy(alpha = tintIntensity * 0.5f),
+        0.75f to tintColor.copy(alpha = tintIntensity * 0.15625f),
+        1.0f to tintColor.copy(alpha = 0f),
+    ),
+)
 
 /**
  * 渐变遮罩：无模糊，表面色 alpha 纵向渐变淡出。

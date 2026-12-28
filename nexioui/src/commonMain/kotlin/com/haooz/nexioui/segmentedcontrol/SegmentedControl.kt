@@ -28,8 +28,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -222,45 +220,15 @@ fun SegmentedControl(
                         radius = 24.dp * surfaceAlpha.coerceIn(0f, 1f),
                         color = Color.Black.copy(alpha = if (surfaceAlpha > 0.01f) 0.1f else 0f),
                         offset = androidx.compose.ui.unit.DpOffset.Zero,
-                        scaleX = { drawSize ->
-                            computeDragTransform(
-                                width = drawSize.width,
-                                height = drawSize.height,
-                                fraction = 1f,
-                                pressProgress = highlight.pressProgress,
-                                offset = highlight.offset,
-                                shapeAspectRatio = 1f,
-                            ).scaleX
-                        },
-                        scaleY = { drawSize ->
-                            computeDragTransform(
-                                width = drawSize.width,
-                                height = drawSize.height,
-                                fraction = 1f,
-                                pressProgress = highlight.pressProgress,
-                                offset = highlight.offset,
-                                shapeAspectRatio = 1f,
-                            ).scaleY
-                        },
                         padding = 36.dp,
                     )
                     .drawBehind {
-                        val drag = computeDragTransform(
-                            width = size.width,
-                            height = size.height,
-                            fraction = 1f,
-                            pressProgress = highlight.pressProgress,
-                            offset = highlight.offset,
-                            shapeAspectRatio = 1f,
-                        )
-                        scale(drag.scaleX, drag.scaleY, pivot = center) {
-                            val glassProgress = surfaceAlpha.coerceIn(0f, 1f)
-                            val outline = capsuleShape().createOutline(size, layoutDirection, this@drawBehind)
-                            drawOutline(outline = outline, color = idleColor.copy(alpha = idleColor.alpha * (1f - glassProgress)))
-                        }
+                        val glassProgress = surfaceAlpha.coerceIn(0f, 1f)
+                        val outline = capsuleShape().createOutline(size, layoutDirection, this)
+                        drawOutline(outline = outline, color = idleColor.copy(alpha = idleColor.alpha * (1f - glassProgress)))
                     }
             ) {
-                // 材质与前景分开：surfaceAlpha 只淡材质，前景用同一组缩放继续跟手。
+                // 按压不放大、不拉伸：材质与前景各画各的，尺寸始终跟容器一致。
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -272,16 +240,6 @@ fun SegmentedControl(
                             layerBlock = {
                                 clip = false
                                 alpha = surfaceAlpha
-                                val drag = computeDragTransform(
-                                    width = size.width,
-                                    height = size.height,
-                                    fraction = 1f,
-                                    pressProgress = highlight.pressProgress,
-                                    offset = highlight.offset,
-                                    shapeAspectRatio = 1f,
-                                )
-                                scaleX = drag.scaleX
-                                scaleY = drag.scaleY
                             },
                             onDrawSurface = if (glassEffectsOn) null else pillSurface,
                             melt = glassEffectsOn,
@@ -289,21 +247,7 @@ fun SegmentedControl(
                         ),
                 )
                 Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .graphicsLayer {
-                            clip = false
-                            val drag = computeDragTransform(
-                                width = size.width,
-                                height = size.height,
-                                fraction = 1f,
-                                pressProgress = highlight.pressProgress,
-                                offset = highlight.offset,
-                                shapeAspectRatio = 1f,
-                            )
-                            scaleX = drag.scaleX
-                            scaleY = drag.scaleY
-                        },
+                    modifier = Modifier.matchParentSize(),
                 ) {
                 Box(
                     modifier = Modifier

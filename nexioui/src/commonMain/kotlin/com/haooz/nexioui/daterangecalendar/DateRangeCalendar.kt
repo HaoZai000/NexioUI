@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -74,6 +75,8 @@ enum class CalendarMode {
  * @param yearRange 允许翻到的年份范围。
  * @param initialMonth 初始展示月份，未指定时取已选日期所在月。
  * @param strings 文案与日期格式。
+ * @param today 需要标记为「今天」的日期；未选中的今天会使用 [todayContent] 着色。
+ * @param todayContent 未选中的今天文字颜色，未指定时取主题主色淡化版。
  */
 @Composable
 fun DateRangeCalendar(
@@ -90,6 +93,8 @@ fun DateRangeCalendar(
     showHeader: Boolean = true,
     /** 日历四周内边距；嵌在别的卡片里时可以调小，避免与下方按钮叠出大缝。 */
     contentPadding: Dp = DateRangeCalendarDefaults.ContentPadding,
+    today: LocalDate? = null,
+    todayContent: Color = Color.Unspecified,
 ) {
     val scheme = NexioTheme.colorScheme
     val anchor = initialMonth ?: selectedStart ?: selectedEnd
@@ -148,8 +153,16 @@ fun DateRangeCalendar(
                 val start = selectedStart
                 val end = selectedEnd
                 val band = scheme.primary.copy(alpha = DateRangeCalendarDefaults.RangeBandAlpha)
+                val isToday = today != null && date == today
+                val todayTint = if (isToday) {
+                    if (todayContent == Color.Unspecified) scheme.primary.copy(alpha = 0.55f) else todayContent
+                } else {
+                    scheme.onSurface
+                }
+                val todayFill = scheme.primary.copy(alpha = 0.14f)
+                val todayStyle = DayStyle(fill = todayFill, content = todayTint, isToday = true)
                 when {
-                    start == null -> DayStyle(content = scheme.onSurface)
+                    start == null -> if (isToday) todayStyle else DayStyle(content = todayTint)
                     date == start && date == end -> DayStyle(
                         fill = scheme.primary,
                         content = scheme.onPrimary,
@@ -171,7 +184,7 @@ fun DateRangeCalendar(
                         bandHalf = BandHalf.Full,
                         content = scheme.primary,
                     )
-                    else -> DayStyle(content = scheme.onSurface)
+                    else -> if (isToday) todayStyle else DayStyle(content = todayTint)
                 }
             },
             onDayClick = { handleDayClick(it) },
@@ -352,6 +365,8 @@ private data class DayStyle(
     val bandHalf: BandHalf = BandHalf.None,
     val fill: Color? = null,
     val content: Color,
+    /** 今天用淡色圆底，不算选中态，不因此加粗。 */
+    val isToday: Boolean = false,
 )
 
 /** 卡片外框：统一的四边内间距 + 月份标题（固定）+ 可平移的月视图 + 可选脚注。 */
@@ -382,6 +397,8 @@ private fun CalendarFrame(
                     imageVector = DateRangeCalendarDefaults.ChevronBackward,
                     contentDescription = strings.previousMonthContentDescription,
                     onClick = { onShiftMonth(-1) },
+                    modifier = Modifier.padding(start = 4.dp),
+                    iconOffset = (-2).dp,
                 )
                 NexioText(
                     text = strings.monthTitle(year, month),
@@ -396,6 +413,8 @@ private fun CalendarFrame(
                     imageVector = DateRangeCalendarDefaults.ChevronForward,
                     contentDescription = strings.nextMonthContentDescription,
                     onClick = { onShiftMonth(1) },
+                    modifier = Modifier.padding(end = 4.dp),
+                    iconOffset = 2.dp,
                 )
             }
         }
@@ -431,9 +450,11 @@ private fun MonthNavButton(
     imageVector: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconOffset: Dp = 0.dp,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(DateRangeCalendarDefaults.NavButtonSize)
             .clip(ContinuousCapsule())
             .clickable(onClick = onClick),
@@ -442,7 +463,7 @@ private fun MonthNavButton(
         Icon(
             imageVector = imageVector,
             contentDescription = contentDescription,
-            modifier = Modifier.size(DateRangeCalendarDefaults.NavIconSize),
+            modifier = Modifier.size(DateRangeCalendarDefaults.NavIconSize).offset(x = iconOffset),
             tint = NexioTheme.colorScheme.onSurfaceVariantSummary,
         )
     }
@@ -545,7 +566,7 @@ private fun CalendarDayCell(
                 text = date.day.toString(),
                 style = NexioTheme.textStyles.body2,
                 fontSize = 14.sp,
-                fontWeight = if (style.fill != null) FontWeight.Medium else FontWeight.Normal,
+                fontWeight = if (style.fill != null && !style.isToday) FontWeight.Medium else FontWeight.Normal,
                 color = style.content,
             )
         }

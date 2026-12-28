@@ -52,6 +52,7 @@ enum class NumberPickerOrientation { Vertical, Horizontal }
  * @param enabled 是否可交互。
  * @param range 可选值范围。
  * @param label 数值到显示文本的转换。
+ * @param itemColor 单项文字颜色覆盖；返回 null 时沿用选中/未选中渐变配色。
  * @param visibleItemCount 可见项数量，必须为不小于 3 的奇数。
  * @param wrapAround 是否首尾循环。
  * @param colors 配色。
@@ -67,6 +68,7 @@ fun NumberPicker(
     enabled: Boolean = true,
     range: IntRange = 0..10,
     label: (Int) -> String = { it.toString() },
+    itemColor: ((Int) -> Color?)? = null,
     visibleItemCount: Int = 5,
     wrapAround: Boolean = false,
     colors: NumberPickerColors = NumberPickerDefaults.colors(),
@@ -277,8 +279,9 @@ fun NumberPicker(
                     alpha = lerp(selectedColor.alpha, unselectedColor.alpha, normalizedDistance),
                 )
 
+                val itemValue = range.first + itemIndex
                 NexioText(
-                    text = label(range.first + itemIndex),
+                    text = label(itemValue),
                     modifier = Modifier
                         .graphicsLayer {
                             this.alpha = alpha
@@ -287,7 +290,7 @@ fun NumberPicker(
                             if (horizontal) translationX = slotOffset else translationY = slotOffset
                         },
                     style = resolvedTextStyle,
-                    color = textColor,
+                    color = itemColor?.invoke(itemValue) ?: textColor,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

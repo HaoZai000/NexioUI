@@ -280,7 +280,11 @@ data class MorphAnimState(
     val shapeScale: Float = 1f,
     /** 源卡横纵比是否比屏幕更狭长：此情形首帧可见区会高于页面布局高度，不能按布局高度收口。 */
     val tallSource: Boolean = false,
-)
+) {
+    /** 是否确实以不透明全屏盖住下 */
+    val coversScreenOpaque: Boolean
+        get() = progress >= 1f && contentAlpha >= 1f && gesture <= 0f && scale >= 1f - 1e-4f
+}
 
 /** 单帧求解输入。 */
 internal data class MorphFrame(

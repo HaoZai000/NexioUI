@@ -108,8 +108,8 @@ fun MorphOverlayPage(
     val coversScreen = remember(morph, resolvedBackground) {
         derivedStateOf {
             resolvedBackground.alpha >= 0.999f &&
-                morph.state.value.progress >= 1f &&
-                morph.state.value.contentAlpha >= 1f
+                morph.state.value.coversScreenOpaque &&
+                morph.exitFadeAlpha.value >= 0.999f
         }
     }
     // 只登记状态引用，不在组合期读值；背景与退出命中在绘制期按需读取，赶在当帧绘制前生效。

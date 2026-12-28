@@ -2,6 +2,22 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.2.4] - 2026-12-28
+
+### 新增
+
+- **日期与滚轮单项着色**：`DateRangeCalendar` 新增 `today` / `todayContent`，未选中的“今天”可用指定颜色标注；`NumberPicker` 新增 `itemColor` 单项文字颜色覆盖，返回 `null` 时沿用选中/未选中渐变配色。
+- **日历顶栏按钮位置微调**：左右翻月按钮各向内缩 4dp，左按钮图标向左偏移 2dp、右按钮图标向右偏移 2dp，保持 40dp 点击区域不变。
+
+### 修复
+
+- **形变预测性返回下层背景空白**：`MorphAnimState` 新增 `coversScreenOpaque`，只有进度、内容透明度均满、手势尚未开始且缩放完成时才视为不透明盖屏；`MorphOverlayBackdrop` 与 `LiveMirroredMorphBackdrop` 据此判断，预测性返回跟手拖动期间继续绘制并镜像下层页面，松手前不再整块空白/纯色。
+- **超高源卡形变与二级菜单按压锚点**：修复超高源卡形变过程中的裁切、回弹与缩放，并把 `tallSource` 逻辑覆盖 `progress = 1f` 收口分支；修正 `MorphDropdownMenu` 二级菜单收起时的压缩锚点，越往下不再偏下，`DropdownPanelDragSelect` 拖选同步修正。
+
+### 构建
+
+- SoftGlass 依赖升至 `0.1.13`：Offscreen 图层缓存、整体平移跳过重采样，以及任意连续圆角描边的抗锯齿修复；API 无破坏性变化。
+
 ## [0.2.3] - 2026-12-27
 
 ### 修复

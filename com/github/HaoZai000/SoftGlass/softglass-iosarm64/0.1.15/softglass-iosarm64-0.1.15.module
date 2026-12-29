@@ -1,0 +1,176 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "url": "../../softglass/0.1.15/softglass-0.1.15.module",
+    "group": "com.github.HaoZai000.SoftGlass",
+    "module": "softglass",
+    "version": "0.1.15",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "iosArm64ApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.ui",
+          "module": "ui",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "softglass-iosArm64Main-0.1.15.klib",
+          "url": "softglass-iosarm64-0.1.15.klib",
+          "size": 640289,
+          "sha512": "f14249ab14668904f2012815e612351649537fe4704e725a3f5eef4272beaa97fcaff91d215b6e0a53516ce4c9291a0898ec5fb59ae28040faa55319857046e6",
+          "sha256": "1910c57aa27e5689594e2aee5914b6110ec9c3fe526078369c77e4b3f000f69b",
+          "sha1": "4fec02c0e5935908518e63379fb016348518d0fe",
+          "md5": "fd25b11ffe14b48aab1841895fd545ed"
+        }
+      ]
+    },
+    {
+      "name": "iosArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "files": [
+        {
+          "name": "softglass-iosarm64-0.1.15-sources.jar",
+          "url": "softglass-iosarm64-0.1.15-sources.jar",
+          "size": 128022,
+          "sha512": "7a701bd72bbeae83d23c4fb94be225df4ec4390186b3909ab935fbe7074e9cd8c2b697ac74f104b3edcf0c6dead40910e8eed2427080b2dc68349b5defe52cc2",
+          "sha256": "ea1815993c04f90ee058a14dbdb33338a62e60670081edfdea68e52223ca092e",
+          "sha1": "1e0e029e04ecbf1b3b7b74c87220cdc2b247b602",
+          "md5": "fb085c80d9a8fb4b0f8f8328dd6185dc"
+        }
+      ]
+    },
+    {
+      "name": "iosArm64ResourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.libraryelements": "kotlin-multiplatformresources",
+        "org.gradle.usage": "kotlin-multiplatformresources",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.ui",
+          "module": "ui",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "softglass-0.1.15.kotlin_resources.zip",
+          "url": "softglass-iosarm64-0.1.15-kotlin_resources.kotlin_resources.zip",
+          "size": 368,
+          "sha512": "6d057724e24a4aa5d72437506d6dab062156581d2e3a619cb90f5184629498377c7becd83f32214ac9cafd280e6fdbf23772c98dd97d0324a898c28f054bb6fc",
+          "sha256": "7a21015f82817b00fdea8493df2765101ad6063b994137a0470fdff0076eb035",
+          "sha1": "7e9b6a4a4e33e9eb58748cb8ae8ca7e2d2633c5c",
+          "md5": "d2af71952ad263484a9a40a8ad0e07d1"
+        }
+      ]
+    },
+    {
+      "name": "iosArm64MetadataElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.ui",
+          "module": "ui",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "softglass-iosarm64-0.1.15-metadata.jar",
+          "url": "softglass-iosarm64-0.1.15-metadata.jar",
+          "size": 261,
+          "sha512": "1487e5a20c9e4d74f298e07c42e96a61be11b7a768c3fbc199ee138cd68e1fc2267d1cfe3f11f288acc05df755315344d052cc5f6f751f126ab4fe1caa5125ea",
+          "sha256": "c6deada2fac53b8ea6523dbda77597b128006674616f140f04df23264c6d1aa3",
+          "sha1": "2ad14aed781c4a73ed4dbb421966d408a0a06686",
+          "md5": "f43436d6bec321290f6af228ad602604"
+        }
+      ]
+    }
+  ]
+}

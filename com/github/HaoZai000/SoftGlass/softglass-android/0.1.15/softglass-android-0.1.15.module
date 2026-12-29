@@ -1,0 +1,116 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "url": "../../softglass/0.1.15/softglass-0.1.15.module",
+    "group": "com.github.HaoZai000.SoftGlass",
+    "module": "softglass",
+    "version": "0.1.15",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "androidApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "softglass.aar",
+          "url": "softglass-android-0.1.15.aar",
+          "size": 437847,
+          "sha512": "5d2765d9d00766b9b1de0938a9996a33e9112186b6672bc4a4cf7297a560be4d9cdba34cb90610306f38f52e9a04351e695efa58895ebb582548f68770e6c06a",
+          "sha256": "385183d0eabb7eb1dcbe26877c4c1bba10e51c8bf69de90e041aaa8fc267b5c1",
+          "sha1": "9b5fb2e8d85c022f74dc3a768d3b3714fbbb58aa",
+          "md5": "2c3a78c5733f936545a5a096dc9f3d98"
+        }
+      ]
+    },
+    {
+      "name": "androidRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.ui",
+          "module": "ui",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "softglass.aar",
+          "url": "softglass-android-0.1.15.aar",
+          "size": 437847,
+          "sha512": "5d2765d9d00766b9b1de0938a9996a33e9112186b6672bc4a4cf7297a560be4d9cdba34cb90610306f38f52e9a04351e695efa58895ebb582548f68770e6c06a",
+          "sha256": "385183d0eabb7eb1dcbe26877c4c1bba10e51c8bf69de90e041aaa8fc267b5c1",
+          "sha1": "9b5fb2e8d85c022f74dc3a768d3b3714fbbb58aa",
+          "md5": "2c3a78c5733f936545a5a096dc9f3d98"
+        }
+      ]
+    },
+    {
+      "name": "androidSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "files": [
+        {
+          "name": "softglass-android-0.1.15-sources.jar",
+          "url": "softglass-android-0.1.15-sources.jar",
+          "size": 128359,
+          "sha512": "2b93d65218d50701ec7eac6c9a1d5aa4066d5933c68dea9a451db3af250014f9ec92826d8e6ec95461377122448059771d6410db66fc126659a09c6608a082e5",
+          "sha256": "fb2af52b9f0f8c3a46be897dcceb986645c0c156a581ffb24ed5f13a990c0049",
+          "sha1": "168606a5f5478abc000de148a80d66ee3360998b",
+          "md5": "441b19d8598a7d59ed342f83e9381a7a"
+        }
+      ]
+    }
+  ]
+}

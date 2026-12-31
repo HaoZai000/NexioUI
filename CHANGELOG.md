@@ -2,6 +2,23 @@
 
 本项目的所有重要变更都会记录在这里。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.2.5] - 2026-12-31
+
+### 新增
+
+- 点击 `CollapsibleTopAppBar` 空白区域默认让绑定到同一 `SharedScrollBehavior` 的列表、瀑布流或滚动容器回到顶部。传入 `barClickEnabled = false` 可关闭，`onBarClick` 可替换默认动作，标题和左右按钮保留各自的点击行为。
+- `MorphDropdownMenu` 支持通过 `triggerTint` 和 `triggerBackground` 自定义收起时的图标颜色和按钮底色。
+
+### 修复
+
+- 修复二级菜单超出一级面板后点击偏移、末项无法选中的问题。向上和向下展开时都限制在可用高度内，过长的菜单支持滚动，滑动时不会误选条目。
+- 修复 COUI 渐进模糊顶栏缺少表面色混色的问题。
+- 移除分段控件按压时的放大和拉伸，保持选项尺寸稳定。
+
+### 依赖
+
+- SoftGlass 升级到 `0.1.15`。
+
 ## [0.2.4] - 2026-12-28
 
 ### 新增

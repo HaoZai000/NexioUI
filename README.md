@@ -46,7 +46,7 @@
 
 ## 安装
 
-JitPack 仓库：
+`0.2.5` 请使用本仓库的 [Maven 分支](https://github.com/HaoZai000/NexioUI/tree/maven-repo)。其中包含 Android、JVM、iOS 和对应的 SoftGlass 制品。JitPack 曾缓存同版本的旧提交，若项目已配置 JitPack，请把以下仓库放在它前面。
 
 ```kotlin
 // settings.gradle.kts
@@ -54,8 +54,11 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven("https://jitpack.io") {
-            content { includeGroupByRegex("com\\.github\\.HaoZai000.*") }
+        maven("https://raw.githubusercontent.com/HaoZai000/NexioUI/maven-repo") {
+            content {
+                includeGroup("com.github.HaoZai000.NexioUI")
+                includeGroup("com.github.HaoZai000.SoftGlass")
+            }
         }
     }
 }
@@ -70,7 +73,7 @@ dependencies {
 
 - 本库 `api` 暴露 `compose.foundation`、`compose.ui`、`compose.material3` 与 `softglass`，下游不用再单独声明；`kotlinx-coroutines`、`kotlinx-datetime`、`navigationevent-compose` 是 `implementation`，不传递。
 - 坐标是「仓库 + 模块」两级。`com.github.HaoZai000.NexioUI`（不带模块）只有聚合 POM，缺 KMP 变体元数据，KMP 工程会卡在变体匹配。
-- **JitPack 只产出 Android / JVM**：构建机是 Linux，`jitpack.yml` 用 `-Pnexioui.ios=false` 关掉 Kotlin/Native。需要 iOS 制品时，克隆两个仓库并排放在一起（`settings.gradle.kts` 检测到 `../softglass` 就 `includeBuild` 走源码），再本地 `publishToMavenLocal`。
+- **JitPack 只产出 Android / JVM**：构建机是 Linux，`jitpack.yml` 用 `-Pnexioui.ios=false` 关掉 Kotlin/Native。iOS 可直接使用上面的 Maven 分支。
 
 ## 快速开始
 
@@ -234,7 +237,7 @@ NexioMaterial.level = NexioMaterialLevel.Liquid
 ./gradlew :nexioui:publishToMavenLocal              # 本地发布，验证产物
 ```
 
-iOS 编译依赖 `settings.gradle.kts` 里的复合构建：同级目录存在 `softglass` 源码时替换坐标，不存在则回落到 JitPack——而 JitPack 没有 iOS klib，所以纯二进制方式编不了 iOS。CI 的做法是把 SoftGlass 仓库 checkout 到同级目录再编译，其中 `ref: 0.1.15` 是硬编码，升 SoftGlass 时要同步改这里和 `gradle/libs.versions.toml`。
+iOS 编译依赖 `settings.gradle.kts` 里的复合构建：同级目录存在 `softglass` 源码时替换坐标，不存在则回落到 JitPack——而 JitPack 没有 iOS klib，所以纯二进制方式编不了 iOS。CI 的做法是把 SoftGlass 仓库 checkout 到同级目录再编译，其中 `ref: 0.1.15` 是硬编码，升级 SoftGlass 时要同步修改 `ci.yml`、`gallery.yml` 和 `gradle/libs.versions.toml`，并运行 `./gradlew kotlinWasmUpgradePackageLock`。
 
 发布：仓库打 tag 后由 JitPack 构建（`-Pnexioui.ios=false`，只出 Android / JVM），坐标为 `com.github.HaoZai000.NexioUI:nexioui:<tag>`。
 

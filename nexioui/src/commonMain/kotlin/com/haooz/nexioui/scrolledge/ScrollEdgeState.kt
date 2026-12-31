@@ -26,6 +26,10 @@ class ScrollEdgeState {
     val isBound: Boolean
         get() = sources.isNotEmpty()
 
+    /** 与 scrolledPx 使用同一个容器，避免误滚动后台页面或外层回弹容器。 */
+    internal val scrollToTop: (() -> Unit)?
+        get() = sources.lastOrNull { it.reportsScroll }?.scrollToTop
+
     /** 内容滚出边缘的位移（px，>= 0）。取最近挂上来的「带位置」的容器。 */
     val scrolledPx: Float
         get() = sources.lastOrNull { it.reportsScroll }?.scrolledPx ?: 0f
@@ -75,6 +79,7 @@ class ScrollEdgeState {
 internal class ScrollEdgeSource(
     /** 是否提供滚动位置；只负责回弹的外层容器为 false。 */
     val reportsScroll: Boolean,
+    val scrollToTop: (() -> Unit)? = null,
 ) {
     var scrolledPx by mutableFloatStateOf(0f)
     var overScrollPx by mutableFloatStateOf(0f)

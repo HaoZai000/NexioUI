@@ -21,6 +21,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +34,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -77,6 +79,12 @@ fun CollapsibleTopAppBar(
     titleModifier: Modifier = Modifier,
     /** 标题（含 [titleTrailing]）整体可点击；非空时标题变成一颗下拉触发器。 */
     onTitleClick: (() -> Unit)? = null,
+    /** 默认点击空白区让与 [scrollBehavior] 绑定的 scrollEdge 容器回顶 */
+    onBarClick: (() -> Unit)? = null,
+    /** 关闭顶栏空白区点击，不影响标题和左右按钮。 */
+    barClickEnabled: Boolean = true,
+    /** 顶栏点击动作的无障碍说明。 */
+    onBarClickLabel: String? = null,
     /** 标题右侧的附加内容，如下拉箭头。 */
     titleTrailing: (@Composable () -> Unit)? = null,
     scrollBehavior: SharedScrollBehavior? = null,
@@ -86,6 +94,16 @@ fun CollapsibleTopAppBar(
     onAlphaChanged: (backdropAlpha: Float, shadowAlpha: Float) -> Unit = { _, _ -> },
 ) {
     val state = scrollBehavior?.state
+    val scope = rememberCoroutineScope()
+    val barAction: (() -> Unit)? = when {
+        !barClickEnabled -> null
+        onBarClick != null -> onBarClick
+        scrollBehavior == null || scrollBehavior.edge.scrollToTop == null -> null
+        else -> fun() {
+            scrollBehavior.edge.scrollToTop?.invoke()
+            scope.launch { scrollBehavior.expand() }
+        }
+    }
 
     val isTablet = isTabletWidth()
     val effectiveShowLargeTitle = showLargeTitle ?: !isTablet
@@ -265,8 +283,19 @@ fun CollapsibleTopAppBar(
             },
             modifier = modifier
                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
-                // 顶栏高度必须在测量期写入，不能用 onSizeChanged：它在 place 阶段才回调，
-                // 当帧布局已结束，依赖它的内容只能等下一帧更新，表现为切 tab 时顶部距离慢一帧。
+                .then(
+                    if (barAction != null) {
+                        Modifier.clickable(
+                            interactionSource = null,
+                            indication = null,
+                            role = Role.Button,
+                            onClickLabel = onBarClickLabel,
+                            onClick = barAction,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
                 .layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints)
                     // 该 layout 位于 windowInsetsPadding 之内，测得的尺寸不含状态栏高度。

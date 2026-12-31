@@ -257,7 +257,16 @@ private class ScrollEdgeNode(
     private var overscrollEnabled: Boolean = overscrollEnabled
     private var boundEdge: ScrollEdgeState? = null
 
-    private val source = ScrollEdgeSource(reportsScroll = true)
+    private val source = ScrollEdgeSource(reportsScroll = true) {
+        // 节点复用时取最新的 state，节点离开页面后动画随作用域取消。
+        if (isAttached) coroutineScope.launch {
+            when (val state = key) {
+                is LazyListState -> state.animateScrollToItem(0)
+                is LazyStaggeredGridState -> state.animateScrollToItem(0)
+                is ScrollState -> state.animateScrollTo(0)
+            }
+        }
+    }
 
     private val engine = OverscrollEngine(isVertical = true, nestedScrollToParent = nestedScrollToParent)
 

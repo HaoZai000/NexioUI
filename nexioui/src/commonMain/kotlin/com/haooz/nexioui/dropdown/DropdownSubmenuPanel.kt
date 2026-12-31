@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -226,10 +228,15 @@ internal fun DropdownSubmenuPanel(
         )
     }
     // 二级展开即接管按压/命中；收起一开始就交还一级，指针不用动。
-    SideEffect { dragState?.setSubmenuActive(entriesEnabled) }
+    val scroll = rememberScrollState()
+    SideEffect {
+        dragState?.submenuScroll = scroll
+        dragState?.setSubmenuActive(entriesEnabled)
+    }
     // 卸载时清掉占位与接管标记，避免下次展开读到上一轮的残留。
     DisposableEffect(dragState) {
         onDispose {
+            dragState?.submenuScroll = null
             dragState?.submenuBoundsInRoot = null
             dragState?.setSubmenuActive(false)
         }
@@ -361,6 +368,7 @@ internal fun DropdownSubmenuPanel(
                     .fillMaxWidth()
                     // 正常收发时内容不随材质淡出，仅整块菜单关闭时用 contentAlpha 快速淡出。
                     .graphicsLayer { alpha = contentAlpha() }
+                    .verticalScroll(scroll, reverseScrolling = expandUpward)
                     // 滑选遮罩与条目同容器，父层形变一起带。
                     .then(
                         if (dragState != null) {
@@ -392,17 +400,17 @@ internal fun DropdownSubmenuPanel(
             }
             }
         },
-    ) { measurables, _ ->
+    ) { measurables, constraints ->
         val width = panelWidth.roundToPx()
-        // 内容用无界高度量，拿到真实总高。
+        // 按完整视口测量，不用动画中的裁切高度限制滚动内容。
         val contentPlaceable = measurables[2].measure(
-            Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = Constraints.Infinity),
+            Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = constraints.maxHeight),
         )
         val naturalHeight = contentPlaceable.height
-        val p = progress().coerceAtLeast(0f)
+        val p = progress().coerceIn(0f, 1f)
         val currentHeight = (startHeightPx + (naturalHeight - startHeightPx) * p)
             .roundToInt()
-            .coerceAtLeast(1)
+            .coerceIn(0, constraints.maxHeight)
         val heightFloat = currentHeight.toFloat()
         if (reportedHeight[0] != heightFloat) {
             reportedHeight[0] = heightFloat

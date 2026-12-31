@@ -6,17 +6,22 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -53,18 +58,19 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.requireDensity
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
@@ -256,6 +262,10 @@ fun MorphDropdownMenu(
     baseStyle: SoftGlassStyle = NexioGlassStyle,
     /** 展开方向：true 时底边固定、向上展开，供屏幕底部的触发器使用。 */
     expandUpward: Boolean = false,
+    /** 收起态圆钮图标着色；null 使用默认黑白主题色，沉浸式顶栏可传入随背景变化的颜色。 */
+    triggerTint: Color? = null,
+    /** 收起态圆钮底色，绘制在图标下方；用于主图上的半透明黑底等自定义触发器。 */
+    triggerBackground: Color = Color.Transparent,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isLightTheme = !NexioTheme.isDark
@@ -280,7 +290,7 @@ fun MorphDropdownMenu(
     val panelCornerRadiusPx = with(LocalDensity.current) { PanelCornerRadius.toPx() }
     val panelShape: Shape = remember { ContinuousRoundedRectangle(PanelCornerRadius) }
     val panelShapeBlock: () -> Shape = remember(panelShape) { { panelShape } }
-    val triggerIconTint = if (isLightTheme) Color.Black.copy(0.85f) else Color.White.copy(0.85f)
+    val triggerIconTint = triggerTint ?: if (isLightTheme) Color.Black.copy(0.85f) else Color.White.copy(0.85f)
     val hapticFeedback = LocalHapticFeedback.current
     val originProgress = remember { Animatable(0f) }
     val settleBounce = remember { Animatable(1f) }
@@ -291,6 +301,10 @@ fun MorphDropdownMenu(
         DropdownPanelDragSelectState(maskMode = DropdownMaskMode.Sliding)
     }
     val submenuState = remember { DropdownSubmenuState() }
+    val menuScroll = rememberScrollState()
+    LaunchedEffect(menuScroll) {
+        snapshotFlow { menuScroll.maxValue == 0 }.collect { dragSelectState.fitsOnScreen = it }
+    }
     LaunchedEffect(dragSelectState.isDragging) {
         if (!dragSelectState.isDragging && submenuState.openedByHover) {
             submenuState.openedByHover = false
@@ -486,6 +500,7 @@ fun MorphDropdownMenu(
     }
     LaunchedEffect(show) {
         if (show) {
+            if (menuScroll.value != 0) menuScroll.scrollTo(0)
             hasOpened = true
             exiting = false
             launch {
@@ -560,11 +575,17 @@ fun MorphDropdownMenu(
     val firstLevelBackdrop = rememberLayerBackdrop()
     val submenuBackdrop = rememberCombinedBackdrop(backdrop, firstLevelBackdrop)
     val collapsed = !show && f <= 0.001f
+    val windowHeight = LocalWindowInfo.current.containerSize.height
+    val heightLimit = with(LocalDensity.current) {
+        if (windowHeight > 0) windowHeight.toDp() else Dp.Infinity
+    }
     ProvideGlassPressLight(interactiveHighlight) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
+                .heightIn(max = heightLimit)
                 .padding(MorphDropdownShadowPadding)
                 .then(if (collapsed) Modifier else modifier)
+                .then(if (submenuMounted) Modifier.fillMaxHeight() else Modifier)
                 .then(
                     when {
                         collapsed -> Modifier
@@ -719,7 +740,9 @@ fun MorphDropdownMenu(
                                 align = if (expandUpward) Alignment.Bottom else Alignment.CenterVertically,
                                 unbounded = true,
                             )
+                            .heightIn(max = this@BoxWithConstraints.maxHeight)
                             .onSizeChanged { panelHeightPx = it.height }
+                            .verticalScroll(menuScroll, reverseScrolling = expandUpward)
                             .graphicsLayer {
 
                                 // 内容可见窗口：f<0.3 全隐、f>0.7 全显。
@@ -792,6 +815,7 @@ fun MorphDropdownMenu(
                                 scaleX = press.scaleX
                                 scaleY = press.scaleY
                             }
+                            .background(triggerBackground)
                             .then(
                                 if (!show && onExpand != null) collapsedTriggerGesture else Modifier
                             ),
@@ -888,11 +912,16 @@ fun MorphDropdownMenu(
                     baseStyle = baseStyle,
                     modifier = Modifier
                         .align(if (expandUpward) Alignment.BottomStart else Alignment.TopStart)
-                        .offset {
-                            IntOffset(
-                                0,
-                                if (expandUpward) -upOffsetInt else downOffsetInt,
-                            )
+                        .layout { measurable, bounds ->
+                            val panel = measurable.measure(bounds)
+                            layout(panel.width, panel.height) {
+                                // 二级滑出 8dp 的位移也要留在可点区域内。空间不足时只移动二级。
+                                val slide = (submenuSlidePx * submenuProgress.value.coerceIn(0f, 1f)).roundToInt()
+                                val room = (bounds.maxHeight - panel.height).coerceAtLeast(0)
+                                val anchor = if (expandUpward) upOffsetInt else downOffsetInt
+                                val shift = (anchor + slide).coerceIn(0, room) - slide
+                                panel.place(0, if (expandUpward) -shift else shift)
+                            }
                         },
                 )
             }

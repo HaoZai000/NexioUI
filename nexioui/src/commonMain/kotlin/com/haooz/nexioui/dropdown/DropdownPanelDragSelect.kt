@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.PaddingValues
@@ -186,6 +187,11 @@ class DropdownPanelDragSelectState(
     var fitsOnScreen by mutableStateOf(true)
         internal set
 
+    internal var submenuScroll: ScrollState? = null
+
+    internal val canDragSelect: Boolean
+        get() = if (submenuActive) (submenuScroll?.maxValue ?: 0) == 0 else fitsOnScreen
+
     var panelTopInRoot by mutableFloatStateOf(0f)
     var panelLeftInRoot by mutableFloatStateOf(0f)
 
@@ -339,7 +345,8 @@ class DropdownPanelDragSelectState(
 
     /** 指针在 root 中的位置。 */
     internal val pointerInRoot: Offset
-        get() = hostBoundsInRoot?.topLeft?.plus(pointerHost) ?: pointerHost
+        get() = hostCoordinates?.takeIf { it.isAttached }?.localToRoot(pointerHost)
+            ?: hostBoundsInRoot?.topLeft?.plus(pointerHost) ?: pointerHost
 
     /** 高光此刻归哪一层：二级接管时为 1，否则 0。 */
     val pressLayer: Int
@@ -356,6 +363,11 @@ class DropdownPanelDragSelectState(
     internal fun axisPositionInPanel(pointInHost: Offset): Float {
         val host = hostCoordinates
         val panel = panelCoordinates
+        // 二级行按根坐标登记。一级面板此时缩至 96%，反变换会让越靠下的点击偏移越大。
+        if (submenuActive && host != null && host.isAttached) {
+            val root = host.localToRoot(pointInHost)
+            return if (axis == DragSelectAxis.Horizontal) root.x - panelLeftInRoot else root.y - panelTopInRoot
+        }
         if (host != null && panel != null && host.isAttached && panel.isAttached) {
             val local = panel.localPositionOf(host, pointInHost)
             return if (axis == DragSelectAxis.Horizontal) local.x else local.y
@@ -651,28 +663,28 @@ private fun Modifier.dragSelectGestures(
         val downRoot = state.pointerInRoot
         // 面板外的按压不接管，空白处点击仍然关闭菜单。
         if (!state.containsMenu(downRoot)) return@awaitEachGesture
-        if (!state.fitsOnScreen) {
-            state.hitTest(axisOf(down.position))
-            var scrolled = false
+        state.suppressParentClick = false
+        if (!state.canDragSelect) {
+            val pressed = state.hitTest(axisOf(down.position))
+            var tapped = false
             while (true) {
                 val change = awaitPointerEvent()
                     .changes.fastFirstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) break
                 if (abs(change.position.y - down.position.y) > scrollSlop ||
                     abs(change.position.x - down.position.x) > scrollSlop
-                ) {
-                    scrolled = true
+                ) break
+                if (!change.pressed) {
+                    tapped = !change.isConsumed && pressed != null && state.hitTest(axisOf(change.position)) === pressed
+                    if (tapped) change.consume()
                     break
                 }
             }
-            val tapped = state.selected
             state.clear()
-            if (!scrolled) tapped?.action?.invoke()
+            if (tapped) pressed?.action?.invoke()
             return@awaitEachGesture
         }
         down.consume()
         state.isDragging = true
-        state.suppressParentClick = false
         state.beginHover(axisOf(down.position))
         state.playPress()
         state.resetPressOffsetAnchor()
@@ -788,10 +800,10 @@ fun Modifier.dropdownPanelEntry(
         val bounds = it.boundsInRoot()
         if (dragState.axis == DragSelectAxis.Horizontal) {
             val left = bounds.left - dragState.panelLeftInRoot
-            dragState.updateBounds(entry, left, left + it.size.width)
+            dragState.updateBounds(entry, left, bounds.right - dragState.panelLeftInRoot)
         } else {
             val top = bounds.top - dragState.panelTopInRoot
-            dragState.updateBounds(entry, top, top + it.size.height)
+            dragState.updateBounds(entry, top, bounds.bottom - dragState.panelTopInRoot)
         }
         entry.coordinates = it
         dragState.updateItemRect(entry)

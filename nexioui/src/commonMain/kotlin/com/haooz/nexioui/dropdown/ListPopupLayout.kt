@@ -138,6 +138,8 @@ private const val CollapseIconKExit = 1.7f
 internal class DropdownPopupAnchors {
     var rightAligned: Boolean = false
     var showAbove: Boolean = false
+    var safeTopInCanvas: Int = 0
+    var safeBottomInCanvas: Int = Int.MAX_VALUE
 }
 
 /** 下拉弹窗定位：优先向下，空间不足翻到上方，最后居中；水平按对齐方式并钳制在窗口内。 */
@@ -202,6 +204,8 @@ private class DropdownPopupPositionProvider(
 
         anchors.rightAligned = alignEnd
         anchors.showAbove = showAbove
+        anchors.safeTopInCanvas = windowBounds.top - top + chromePx
+        anchors.safeBottomInCanvas = windowBounds.bottom - top + chromePx
         return IntOffset(panelLeft - chromePx, top - chromePx)
     }
 }
@@ -419,6 +423,8 @@ private fun DropdownPopupOverlay(
     val safeDrawing = WindowInsets.safeDrawing
     val safeTop = safeDrawing.getTop(density)
     val safeBottom = safeDrawing.getBottom(density)
+    val safeHeightPx = (windowInfo.containerSize.height - safeTop - safeBottom).coerceAtLeast(1)
+    val heightLimit = with(density) { minOf(maxHeight ?: Dp.Infinity, safeHeightPx.toDp()) }
     val chromePx = with(density) { PopupChrome.roundToPx() }
     val offsetXPx = with(density) { anchorOffsetX.roundToPx() }
     val offsetYPx = with(density) { anchorOffsetY.roundToPx() }
@@ -482,7 +488,7 @@ private fun DropdownPopupOverlay(
     ) {
         DropdownPopupPanel(
             show = show,
-            maxHeight = maxHeight,
+            maxHeight = heightLimit,
             fractionProgress = fractionProgress,
             originProgress = originProgress,
             anchors = anchors,
@@ -789,7 +795,7 @@ private fun DropdownPopupPanel(
                     header = submenuState.header,
                     content = submenuState.content,
                 )
-            }.first().measure(Constraints())
+            }.first().measure(Constraints(maxHeight = maxContentHeight))
         } else {
             null
         }
@@ -804,7 +810,11 @@ private fun DropdownPopupPanel(
                 } else {
                     roomPx + submenuBaseIntPx
                 }
-                submenuPlaceable.place(roomPx, y)
+                val slide = (submenuInsetPx * submenuProgress().coerceIn(0f, 1f)).roundToInt() *
+                    if (showAbove) -1 else 1
+                val bottom = (anchors.safeBottomInCanvas - submenuPlaceable.height).coerceAtLeast(anchors.safeTopInCanvas)
+                val visibleTop = (y + slide).coerceIn(anchors.safeTopInCanvas, bottom)
+                submenuPlaceable.place(roomPx, visibleTop - slide)
             }
         }
     }

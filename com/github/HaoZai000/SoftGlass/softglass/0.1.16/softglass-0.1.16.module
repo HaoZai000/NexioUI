@@ -1,0 +1,319 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.github.HaoZai000.SoftGlass",
+    "module": "softglass",
+    "version": "0.1.16",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "metadataApiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.platform.type": "common"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.ui",
+          "module": "ui",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "softglass-metadata-0.1.16.jar",
+          "url": "softglass-0.1.16.jar",
+          "size": 67165,
+          "sha512": "523502ffd51b97a59461d62b4cb47596fcd23e073ce33e3fbe9830d9b076ee8022307a1837956d8ecc403d722ed456512356d12327d28fdfdf7f7258c6546d60",
+          "sha256": "9ba33f755308f89de19c8f38fad37577716d10358a714ad5b106a339931a5125",
+          "sha1": "4ccb1a490d968d99ea14b0f78b81acf93a3c269e",
+          "md5": "880fd5aebdfa6262c551f4d91b472c21"
+        }
+      ]
+    },
+    {
+      "name": "metadataSourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.platform.type": "common"
+      },
+      "files": [
+        {
+          "name": "softglass-kotlin-0.1.16-sources.jar",
+          "url": "softglass-0.1.16-sources.jar",
+          "size": 145835,
+          "sha512": "73bfb32038ca2c309660e521abc9158c61ec87900b704e0a9e68aaf1dcddd1e216b642c99d8a68d169bc300d25f1d12df8599a4cc1ef9011bce355a54c4f6dc0",
+          "sha256": "1abbea1e28fdb394df42d22ccbdb49e2b4b041bd57cf5b85cdc9595ba441763a",
+          "sha1": "45ddb5ee6ce881a1f9963d4be4bddf5d715e7abb",
+          "md5": "54a0c240a658d603f8d83eca088a6a90"
+        }
+      ]
+    },
+    {
+      "name": "androidApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "available-at": {
+        "url": "../../softglass-android/0.1.16/softglass-android-0.1.16.module",
+        "group": "com.github.HaoZai000.SoftGlass",
+        "module": "softglass-android",
+        "version": "0.1.16"
+      }
+    },
+    {
+      "name": "androidRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "available-at": {
+        "url": "../../softglass-android/0.1.16/softglass-android-0.1.16.module",
+        "group": "com.github.HaoZai000.SoftGlass",
+        "module": "softglass-android",
+        "version": "0.1.16"
+      }
+    },
+    {
+      "name": "androidSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "available-at": {
+        "url": "../../softglass-android/0.1.16/softglass-android-0.1.16.module",
+        "group": "com.github.HaoZai000.SoftGlass",
+        "module": "softglass-android",
+        "version": "0.1.16"
+      }
+    },
+    {
+      "name": "iosArm64ApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../softglass-iosarm64/0.1.16/softglass-iosarm64-0.1.16.module",
+        "group": "com.github.HaoZai000.SoftGlass",
+        "module": "softglass-iosarm64",
+        "version": "0.1.16"
+      }
+    },
+    {
+      "name": "iosArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../softglass-iosarm64/0.1.16/softglass-iosarm64-0.1.16.module",
+        "group": "com.github.HaoZai000.SoftGlass",
+        "module": "softglass-iosarm64",
+        "version": "0.1.16"
+      }
+    },
+    {
+      "name": "iosArm64ResourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.libraryelements": "kotlin-multiplatformresources",
+        "org.gradle.usage": "kotlin-multiplatformresources",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../softglass-iosarm64/0.1.16/softglass-iosarm64-0.1.16.module",
+        "group": "com.github.HaoZai000.SoftGlass",
+        "module": "softglass-iosarm64",
+        "version": "0.1.16"
+      }
+    },
+    {
+      "name": "iosArm64MetadataElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../softglass-iosarm64/0.1.16/softglass-iosarm64-0.1.16.module",
+        "group": "com.github.HaoZai000.SoftGlass",
+        "module": "softglass-iosarm64",
+        "version": "0.1.16"
+      }
+    },
+    {
+      "name": "iosSimulatorArm64ApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../softglass-iossimulatorarm64/0.1.16/softglass-iossimulatorarm64-0.1.16.module",
+        "group": "com.github.HaoZai000.SoftGlass",
+        "module": "softglass-iossimulatorarm64",
+        "version": "0.1.16"
+      }
+    },
+    {
+      "name": "iosSimulatorArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../softglass-iossimulatorarm64/0.1.16/softglass-iossimulatorarm64-0.1.16.module",
+        "group": "com.github.HaoZai000.SoftGlass",
+        "module": "softglass-iossimulatorarm64",
+        "version": "0.1.16"
+      }
+    },
+    {
+      "name": "iosSimulatorArm64ResourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.libraryelements": "kotlin-multiplatformresources",
+        "org.gradle.usage": "kotlin-multiplatformresources",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../softglass-iossimulatorarm64/0.1.16/softglass-iossimulatorarm64-0.1.16.module",
+        "group": "com.github.HaoZai000.SoftGlass",
+        "module": "softglass-iossimulatorarm64",
+        "version": "0.1.16"
+      }
+    },
+    {
+      "name": "iosSimulatorArm64MetadataElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../softglass-iossimulatorarm64/0.1.16/softglass-iossimulatorarm64-0.1.16.module",
+        "group": "com.github.HaoZai000.SoftGlass",
+        "module": "softglass-iossimulatorarm64",
+        "version": "0.1.16"
+      }
+    },
+    {
+      "name": "jvmApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "available-at": {
+        "url": "../../softglass-jvm/0.1.16/softglass-jvm-0.1.16.module",
+        "group": "com.github.HaoZai000.SoftGlass",
+        "module": "softglass-jvm",
+        "version": "0.1.16"
+      }
+    },
+    {
+      "name": "jvmRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "available-at": {
+        "url": "../../softglass-jvm/0.1.16/softglass-jvm-0.1.16.module",
+        "group": "com.github.HaoZai000.SoftGlass",
+        "module": "softglass-jvm",
+        "version": "0.1.16"
+      }
+    },
+    {
+      "name": "jvmSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "available-at": {
+        "url": "../../softglass-jvm/0.1.16/softglass-jvm-0.1.16.module",
+        "group": "com.github.HaoZai000.SoftGlass",
+        "module": "softglass-jvm",
+        "version": "0.1.16"
+      }
+    }
+  ]
+}

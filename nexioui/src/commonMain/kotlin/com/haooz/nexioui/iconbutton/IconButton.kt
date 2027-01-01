@@ -15,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -36,7 +35,7 @@ import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.GlassEffectScope
-import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.drawMeltSurface
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.backdrop.shadow.glassShadow
@@ -168,7 +167,8 @@ fun IconButton(
     val colorScheme = NexioTheme.colorScheme
     val isLightTheme = !NexioTheme.isDark
     val glassEffectsOn = NexioMaterial.glassEffectsEnabled()
-    val meltBinding = rememberGlassMeltBinding(enabled = glassEffectsOn)
+    val materialAlpha = (backdropAlpha * contentAlpha).coerceIn(0f, 1f)
+    val meltBinding = rememberGlassMeltBinding(enabled = materialAlpha > 0.001f)
     val interactiveHighlight = remember(animationScope, highlightRadiusScale) {
         InteractiveHighlight(
             animationScope = animationScope,
@@ -183,14 +183,13 @@ fun IconButton(
         isLightTheme -> Color(0xFFFAFAFA).copy(alpha = NexioMaterial.glassSurfaceAlpha(0.76f, true))
         else -> colorScheme.surfaceContainer.copy(alpha = NexioMaterial.glassSurfaceAlpha(0.84f, false))
     }
-    val shadowColor = if (isLightTheme) Color(0x12000000) else Color(0x20000000)
     val interactionSource = remember { MutableInteractionSource() }
     // 形变源排除盖整个按钮：本体和阴影一起隐藏，阴影由形变浮层自己跟随移动
     val exclusionModifier = morphSourceExclusionId
         ?.let { morphSourceExclusion(it) }
         ?: Modifier
 
-    // drawBackdrop 按引用比较 shape / effects / onDrawSurface，lambda 必须 remember。
+    // 保持形状和效果回调稳定，避免无关重组重建效果链。
     val glassBlur = NexioMaterial.glassBlurDp()
     val buttonShapeBlock: () -> Shape = remember { { ContinuousCapsule() } }
     val buttonGlassStyle = NexioMaterial.chromeGlassStyle(
@@ -216,9 +215,6 @@ fun IconButton(
                 }
             }
         }
-    }
-    val buttonOnDrawSurface: DrawScope.() -> Unit = remember(resolvedContainerColor) {
-        { drawRect(resolvedContainerColor) }
     }
     ProvideGlassPressLight(interactiveHighlight) {
         Box(
@@ -256,16 +252,17 @@ fun IconButton(
             Box(
                 modifier = Modifier
                     .size(buttonHeight)
-                    .drawBackdrop(
+                    .drawMeltSurface(
                         backdrop = backdrop,
                         shadow = null,
                         shape = buttonShapeBlock,
                         effects = buttonEffects,
-                        layerBlock = { alpha = backdropAlpha * contentAlpha },
-                        // 无材质档不跑 shader，必须保留容器色，否则按钮会变成透空圆孔。
-                        onDrawSurface = if (glassEffectsOn) null else buttonOnDrawSurface,
-                        // 控件参与融球
-                        melt = glassEffectsOn,
+                        layerBlock = if (glassEffectsOn) ({ alpha = materialAlpha }) else null,
+                        // 实色直接调整填充透明度，避免半透明离屏层沿节点边界截断连接。
+                        solidColor = if (glassEffectsOn) Color.Unspecified else resolvedContainerColor.copy(
+                            alpha = resolvedContainerColor.alpha * materialAlpha,
+                        ),
+                        melt = meltBinding != null,
                         meltBinding = meltBinding,
                     )
                     .zIndex(0f),

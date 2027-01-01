@@ -49,7 +49,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -88,7 +87,7 @@ import com.haooz.softglass.backdrop.GlassEffectScope
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
-import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.drawMeltSurface
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.backdrop.shadow.glassShadow
@@ -564,7 +563,7 @@ fun MorphDropdownMenu(
         }
     }
     // 展开即退出融球，退场动画期间也保持退出，完全收起后再恢复。
-    val meltInButtonState = useSoftGlass && !show && !exiting && f <= 0.001f && materialAlpha > 0.01f
+    val meltInButtonState = !show && !exiting && f <= 0.001f && materialAlpha > 0.01f
     val meltBinding = rememberGlassMeltBinding(enabled = meltInButtonState)
     val contentBlur = 6.dp * (1f - abs(2f * f - 1f)).coerceIn(0f, 1f)
     val width = lerp(ButtonDiameter, PanelWidth, f)
@@ -687,21 +686,16 @@ fun MorphDropdownMenu(
                             }
                         }
                     }
-                val solidSurface: (DrawScope.() -> Unit)? = remember(containerColor, useSoftGlass) {
-                    if (useSoftGlass) null else {
-                        { drawRect(containerColor) }
-                    }
-                }
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .drawBackdrop(
+                        .drawMeltSurface(
                             backdrop = backdrop,
                             shadow = null,
                             shape = panelShapeBlock,
                             effects = glassEffects,
                             layerBlock = materialLayerBlock,
-                            onDrawSurface = solidSurface,
+                            solidColor = if (useSoftGlass) Color.Unspecified else containerColor,
                             melt = meltInButtonState,
                             meltBinding = meltBinding,
                         )

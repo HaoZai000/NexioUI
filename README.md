@@ -2,7 +2,7 @@
 
 可复用的 Compose Multiplatform 控件库，面向 HyperOS / COUI 风格的手机与平板界面。
 
-> 状态：`0.2.5`，API 仍在收敛，升级前请留意 [CHANGELOG](CHANGELOG.md)。
+> 当前版本为 `0.2.6`，依赖 SoftGlass `0.1.16`。升级前请留意 [CHANGELOG](CHANGELOG.md)。
 >
 > 用 AI 生成界面代码时，先让它读 [AGENT.md](AGENT.md)：那是按「每个组件怎么调、有哪些红线」写的操作手册。
 
@@ -24,7 +24,7 @@
 | iOS | `iosArm64` / `iosSimulatorArm64` | iOS 15（Kotlin/Native 默认最低版本，本库未覆盖） |
 | Web | `wasmJs` | 浏览器支持 Wasm 即可；ES module + Skiko 渲染，文本不用另配字体 |
 
-依赖（按仓库当前源码）：Compose Multiplatform `1.13.0`、Kotlin `2.5.0`、SoftGlass `0.1.15`、AGP `9.5.3`、Gradle `9.9.3`。制品按 CMP `1.13.0` 构建。
+依赖（按仓库当前源码）：Compose Multiplatform `1.13.0`、Kotlin `2.5.0`、SoftGlass `0.1.16`、AGP `9.5.3`、Gradle `9.9.3`。制品按 CMP `1.13.0` 构建。
 
 下游 Android 工程的 `compileSdk` 必须 **≥ 37.1**：发布出来的 `nexioui-android` AAR 里 `minCompileSdk=37.1`（SoftGlass 同样如此），低于这个值会在依赖校验阶段直接报错，和在不在本仓库里无关。
 
@@ -46,7 +46,7 @@
 
 ## 安装
 
-`0.2.5` 请使用本仓库的 [Maven 分支](https://github.com/HaoZai000/NexioUI/tree/maven-repo)。其中包含 Android、JVM、iOS 和对应的 SoftGlass 制品。JitPack 曾缓存同版本的旧提交，若项目已配置 JitPack，请把以下仓库放在它前面。
+`0.2.6` 可使用本仓库的 [Maven 分支](https://github.com/HaoZai000/NexioUI/tree/maven-repo)。其中包含 Android、JVM、iOS 和对应的 SoftGlass 制品。若项目已配置 JitPack，请把以下仓库放在它前面。
 
 ```kotlin
 // settings.gradle.kts
@@ -67,7 +67,7 @@ dependencyResolutionManagement {
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("com.github.HaoZai000.NexioUI:nexioui:0.2.5")
+    implementation("com.github.HaoZai000.NexioUI:nexioui:0.2.6")
 }
 ```
 
@@ -147,12 +147,12 @@ fun Page() {
 }
 ```
 
-控件本身已按材质档接入融球、按压高光和公共投影：相邻的玻璃按钮 / 底栏会在 8dp 间隙内融合，按压高光在融球 shader 里连续绘制（`GlassPressLightState` 经 `LocalGlassPressLight` 注入），投影由 `glassShadow` 跟随 G2 轮廓并按融球并集场扣空。底层 API 与配置见 SoftGlass 的 `drawBackdrop(melt = true, ...)`、`GlassMeltGroup`、`Modifier.glassShadow(...)`。
+按钮、底栏和搜索框按材质档选择绘制方式。玻璃档在融球 shader 中混合按压高光与表面颜色，`glassShadow` 按并集轮廓扣除投影。无材质档通过 `solidMeltSurface` 连接相邻的实色控件，可保留不同的底色，不录制或采样背景。两类表面共用 `GlassMeltGroup` 的触发范围（默认间隙小于 8dp），分别寻找同类邻居。
 
 三条必须守住的约束：
 
 1. **录制层与玻璃互为兄弟。** 玻璃节点可以是录制层的兄弟、或更外层，但不能是它的子孙。子孙就是自采样：不崩，但画面是自反馈的糊团。
-2. **重录由 `recordKey` / `mustRecord` 决定。** `layerBackdrop(backdrop)` 默认 `recordKey = null`，每帧重录，最省心也最贵；一旦给了 `recordKey`，key 不变就跳过录制，此时滚动、动画必须靠 `mustRecord` 回调或把状态并进 key，否则玻璃停在旧像素上。`BlurBottomSheet` 的 `contentRecordKey` / `contentMustRecord` 是同一套参数。
+2. **动态背景需要明确的重录条件。** `layerBackdrop(backdrop)` 首次绘制、尺寸或修饰符参数变化时会录制。默认 `recordKey = null`。滚动和动画可更新 `recordKey` 或通过 `mustRecord` 请求重录。无法用两者描述的内容用 `alwaysRecord = true` 在每次绘制时重录。`BlurBottomSheet` 的 `contentRecordKey` / `contentMustRecord` 同理。
 3. **采样精度可降。** `rememberLayerBackdrop(recordScale = 0.5f)` 把录制纹理按比例缩小，省内存、牺牲锐度，取值范围 `0.1–1`。
 
 重录后玻璃会自动重新采样（`LayerBackdrop.contentVersion` 是快照状态，采样节点在绘制期读它），所以不用手动刷新——前提是重录确实发生了。
@@ -187,7 +187,9 @@ NexioMaterial.level = NexioMaterialLevel.Liquid
 | `Soft`（默认） | 柔光玻璃：折射 + 方向光全开，模糊 6 / 面板 12 / 对话框 16 / 底弹层 24 |
 | `Liquid` | 液态玻璃：折射换液态位移场、调色走清透口径，模糊压低到 4 / 8 / 12 / 20 |
 | `Frosted` | 清透磨砂：关折射与边光，底色不降 alpha（drop = 0），模糊照旧 |
-| `None` | 全关：模糊归零、`glassEffectsEnabled = false`，`solidSurfaceAlpha()` 把底色实色化 |
+| `None` | 关闭玻璃采样和模糊，按钮等控件使用 G2 实色表面，实色融球和按压反馈仍然有效 |
+
+无材质融球与玻璃共用 `GlassMeltGroup` 的间隙和隔离规则，实色只与实色连接。单独使用 `Modifier.solidMeltSurface` 无需传入背景。若要让一组控件保持独立，外层使用 `GlassMeltGroup(config = GlassMeltConfig(enabled = false))`。
 
 四个模糊半径分别由 `NexioMaterial.glassBlurDp()` / `glassPanelBlurDp()` / `glassDialogBlurDp()` / `glassSheetBlurDp()` 读取，数值只在 SoftGlass 的 `GlassTuning` 里维护，调用点不要自己写 dp。
 
@@ -237,7 +239,7 @@ NexioMaterial.level = NexioMaterialLevel.Liquid
 ./gradlew :nexioui:publishToMavenLocal              # 本地发布，验证产物
 ```
 
-iOS 编译依赖 `settings.gradle.kts` 里的复合构建：同级目录存在 `softglass` 源码时替换坐标，不存在则回落到 JitPack——而 JitPack 没有 iOS klib，所以纯二进制方式编不了 iOS。CI 的做法是把 SoftGlass 仓库 checkout 到同级目录再编译，其中 `ref: 0.1.15` 是硬编码，升级 SoftGlass 时要同步修改 `ci.yml`、`gallery.yml` 和 `gradle/libs.versions.toml`，并运行 `./gradlew kotlinWasmUpgradePackageLock`。
+iOS 编译依赖 `settings.gradle.kts` 里的复合构建：同级目录存在 `softglass` 源码时替换坐标，不存在则回落到 JitPack——而 JitPack 没有 iOS klib，所以纯二进制方式编不了 iOS。CI 的做法是把 SoftGlass 仓库 checkout 到同级目录再编译，其中 `ref: 0.1.16` 是硬编码，升级 SoftGlass 时要同步修改 `ci.yml`、`gallery.yml` 和 `gradle/libs.versions.toml`，并运行 `./gradlew kotlinWasmUpgradePackageLock`。
 
 发布：仓库打 tag 后由 JitPack 构建（`-Pnexioui.ios=false`，只出 Android / JVM），坐标为 `com.github.HaoZai000.NexioUI:nexioui:<tag>`。
 

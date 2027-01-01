@@ -48,7 +48,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -88,7 +87,7 @@ import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.GlassEffectScope
-import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.drawMeltSurface
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.glass.BarFill
@@ -232,10 +231,7 @@ fun TabletNavigation(
                 }
             }
         }
-    // 实色底按引用比较，必须稳定
-    val sideSurface: DrawScope.() -> Unit = remember(containerColor) {
-        { drawRect(containerColor) }
-    }
+
     val statusBarPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val topPadding = topInset ?: if (statusBarPadding > 0.dp) statusBarPadding else 36.dp
     val capsuleWidthPx = with(density) {
@@ -369,12 +365,12 @@ fun TabletNavigation(
                 )
                 .then(
                     if (backdrop != null) {
-                        Modifier.drawBackdrop(
+                        Modifier.drawMeltSurface(
                             backdrop = backdrop,
                             shape = sideShapeBlock,
                             effects = sideGlassEffects,
-                            // 柔光自带玻璃色；无材质档必须留实色底
-                            onDrawSurface = if (sideGlassOn) null else sideSurface,
+                            solidColor = if (sideGlassOn) Color.Unspecified else containerColor,
+                            melt = false,
                         )
                     } else {
                         Modifier

@@ -33,7 +33,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -66,14 +65,13 @@ import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.GlassEffectScope
-import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.drawMeltSurface
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.glass.BarFill
 import com.haooz.softglass.glass.BrightLargeTone
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.glass.applySoftGlass
-import com.haooz.softglass.melt.glassTransform
 import com.haooz.softglass.shape.ContinuousCapsule
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.abs
@@ -148,7 +146,6 @@ fun BottomBar(
             }
         }
     }
-    val surface: DrawScope.() -> Unit = remember(containerColor) { { drawRect(containerColor) } }
     val pillHighlight = remember(animationScope) {
         InteractiveHighlight(
             animationScope = animationScope,
@@ -226,30 +223,27 @@ fun BottomBar(
                     .width(pillWidthDp)
                     .height(height)
                     .zIndex(1f)
-                    .glassTransform {
-                        clip = false
-                        val drag = computeDragTransform(
-                            width = size.width,
-                            height = size.height,
-                            fraction = 1f,
-                            pressProgress = pillHighlight.pressProgress,
-                            offset = pillHighlight.offset,
-                            shapeAspectRatio = 1f,
-                            )
-                        scaleX = drag.scaleX
-                        scaleY = drag.scaleY
-                        translationX = drag.translationX
-                        translationY = drag.translationY
-                    }
-                    .drawBackdrop(
+                    .drawMeltSurface(
                         backdrop = backdrop,
                         shape = capsuleShape,
                         effects = pillEffects,
-                        onDrawSurface = if (glassEffectsOn) null else surface,
-                        // 底栏控件参与融球
-
-                        melt = glassEffectsOn,
-                        ),
+                        layerBlock = {
+                            clip = false
+                            val drag = computeDragTransform(
+                                width = size.width,
+                                height = size.height,
+                                fraction = 1f,
+                                pressProgress = pillHighlight.pressProgress,
+                                offset = pillHighlight.offset,
+                                shapeAspectRatio = 1f,
+                            )
+                            scaleX = drag.scaleX
+                            scaleY = drag.scaleY
+                            translationX = drag.translationX
+                            translationY = drag.translationY
+                        },
+                        solidColor = if (glassEffectsOn) Color.Unspecified else containerColor,
+                    ),
                 ) {
                 Box(
                     modifier = Modifier

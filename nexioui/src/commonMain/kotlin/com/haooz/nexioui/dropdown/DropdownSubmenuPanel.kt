@@ -38,7 +38,6 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -69,7 +68,7 @@ import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.GlassEnvironment
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.GlassEffectScope
-import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.drawMeltSurface
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.glass.BrightLargeTone
@@ -200,11 +199,6 @@ internal fun DropdownSubmenuPanel(
                     )
                 }
             }
-        }
-    }
-    val solidSurface: (DrawScope.() -> Unit)? = remember(containerColor, useSoftGlass) {
-        if (useSoftGlass) null else {
-            { drawRect(containerColor) }
         }
     }
 
@@ -344,12 +338,13 @@ internal fun DropdownSubmenuPanel(
                     .graphicsLayer { alpha = materialAlpha() }
                     .then(
                         if (backdrop != null) {
-                            Modifier.drawBackdrop(
+                            Modifier.drawMeltSurface(
                                 backdrop = backdrop,
                                 shadow = null,
                                 shape = panelShapeBlock,
                                 effects = glassEffects,
-                                onDrawSurface = solidSurface,
+                                solidColor = if (useSoftGlass) Color.Unspecified else containerColor,
+                                melt = false,
                             )
                         } else {
                             Modifier

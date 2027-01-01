@@ -30,7 +30,7 @@ import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.GlassEffectScope
-import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.drawMeltSurface
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.backdrop.shadow.glassShadow
@@ -75,7 +75,7 @@ fun TextButton(
     val colorScheme = NexioTheme.colorScheme
     val isLightTheme = !NexioTheme.isDark
     val glassEffectsOn = NexioMaterial.glassEffectsEnabled()
-    val meltBinding = rememberGlassMeltBinding(enabled = glassEffectsOn)
+    val meltBinding = rememberGlassMeltBinding()
     val interactiveHighlight = remember(animationScope) {
         InteractiveHighlight(
             animationScope = animationScope,
@@ -138,9 +138,8 @@ fun TextButton(
             }
         }
     }
-    val buttonOnDrawSurface: DrawScope.() -> Unit = remember(resolvedContainerColor, interactiveHighlight) {
+    val buttonOnDrawSurface: DrawScope.() -> Unit = remember(interactiveHighlight) {
         {
-            drawRect(resolvedContainerColor)
             drawRect(Color.Black.copy(alpha = 0.03f * interactiveHighlight.pressProgress))
         }
     }
@@ -184,7 +183,7 @@ fun TextButton(
                             onClick()
                         },
                     )
-                    .drawBackdrop(
+                    .drawMeltSurface(
                         backdrop = backdrop,
                         shadow = null,
                         shape = buttonShapeBlock,
@@ -202,7 +201,7 @@ fun TextButton(
                             scaleY = drag.scaleY
                         },
                         onDrawSurface = if (glassEffectsOn) null else buttonOnDrawSurface,
-                        melt = glassEffectsOn,
+                        solidColor = if (glassEffectsOn) Color.Unspecified else resolvedContainerColor,
                         meltBinding = meltBinding,
                     )
                     .then(interactiveHighlight.modifier)

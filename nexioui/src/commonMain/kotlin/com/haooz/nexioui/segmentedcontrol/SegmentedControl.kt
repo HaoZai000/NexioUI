@@ -27,7 +27,6 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -51,7 +50,7 @@ import com.haooz.nexioui.text.NexioText
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.GlassEffectScope
-import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.drawMeltSurface
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.backdrop.shadow.glassShadow
@@ -111,7 +110,7 @@ fun SegmentedControl(
     val hapticFeedback = LocalHapticFeedback.current
     val glassBlur = NexioMaterial.glassBlurDp()
     val glassEffectsOn = NexioMaterial.glassEffectsEnabled()
-    val meltBinding = rememberGlassMeltBinding(enabled = glassEffectsOn)
+    val meltBinding = rememberGlassMeltBinding(enabled = surfaceAlpha > 0.001f)
     val glassStyle = NexioMaterial.chromeGlassStyle(
         isDark = !isLightTheme,
         fill = BarFill,
@@ -133,7 +132,6 @@ fun SegmentedControl(
             }
         }
     }
-    val pillSurface: DrawScope.() -> Unit = remember(containerColor) { { drawRect(containerColor) } }
     val highlight = remember(animationScope) {
         InteractiveHighlight(
             animationScope = animationScope,
@@ -232,17 +230,16 @@ fun SegmentedControl(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .drawBackdrop(
+                        .drawMeltSurface(
                             backdrop = backdrop,
                             shadow = null,
                             shape = capsuleShape,
                             effects = pillEffects,
-                            layerBlock = {
-                                clip = false
-                                alpha = surfaceAlpha
-                            },
-                            onDrawSurface = if (glassEffectsOn) null else pillSurface,
-                            melt = glassEffectsOn,
+                            layerBlock = if (glassEffectsOn) ({ alpha = surfaceAlpha }) else null,
+                            solidColor = if (glassEffectsOn) Color.Unspecified else containerColor.copy(
+                                alpha = containerColor.alpha * surfaceAlpha.coerceIn(0f, 1f),
+                            ),
+                            melt = meltBinding != null,
                             meltBinding = meltBinding,
                         ),
                 )

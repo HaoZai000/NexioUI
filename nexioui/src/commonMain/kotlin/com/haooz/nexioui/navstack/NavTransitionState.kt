@@ -83,8 +83,7 @@ fun MainLayerTransition(
     val settledEpoch = remember { mutableIntStateOf(0) }
     LaunchedEffect(state) {
         var wasSettled = true
-        snapshotFlow { state.value }.collect { v ->
-            val settled = v <= 0f
+        snapshotFlow { state.value <= 0f }.collect { settled ->
             if (settled && !wasSettled) settledEpoch.intValue++
             wasSettled = settled
         }
@@ -107,9 +106,9 @@ fun MainLayerTransition(
                 .layout { measurable, constraints ->
                     // 原样 measure，位移只在 place 阶段施加，子节点不重测
                     val placeable = measurable.measure(constraints)
-                    val dx = (-parallax * state.value * placeable.width).roundToInt()
-                    translation.dxPx = dx.toFloat()
                     layout(placeable.width, placeable.height) {
+                        val dx = (-parallax * state.value * placeable.width).roundToInt()
+                        translation.dxPx = dx.toFloat()
                         placeable.place(dx, 0)
                     }
                 },

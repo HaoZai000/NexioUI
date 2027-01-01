@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 
 /** 非 Android 平台的返回分发栈：后注册者先收到返回（z 序在上），只在主线程调用，不加锁。 */
 object BackDispatcher {
@@ -31,6 +32,9 @@ object BackDispatcher {
     }
 }
 
+/** Skia 宿主没有系统手势事件，允许在局部组合内注入手势以逐帧验证转场。 */
+internal val LocalNavigationBackOverride = staticCompositionLocalOf<NavigationBackState?> { null }
+
 /**
  * Skia（iOS / Desktop / 鸿蒙 / wasm）实现：CMP 无预测性返回公共 API。
  *
@@ -38,7 +42,7 @@ object BackDispatcher {
  * 注册进 [BackDispatcher]，由宿主转交。
  */
 @Composable
-actual fun rememberNavigationBack(): NavigationBackState = remember {
+actual fun rememberNavigationBack(): NavigationBackState = LocalNavigationBackOverride.current ?: remember {
     NavigationBackState(
         isTransitioningBack = { false },
         backProgress = { null },

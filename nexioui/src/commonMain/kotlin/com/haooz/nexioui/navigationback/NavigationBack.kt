@@ -3,11 +3,15 @@
 package com.haooz.nexioui.navigationback
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.navigationevent.NavigationEvent
 
 /** 全局预测性返回动画开关（应用根部提供；弹窗等组件据此决定是否跟手）。 */
 val LocalNexioPredictiveBackEnabled = staticCompositionLocalOf { true }
+
+/** 只有当前路由子树可以注册返回处理器，已出栈的页面仅保留绘制。 */
+internal val LocalRouteBackEnabled = compositionLocalOf { true }
 
 /** [NavigationBackState.handler] 的入参；用类打包是为了能以具名参数调用。 */
 class BackHandlerScope(
@@ -50,7 +54,7 @@ class NavigationBackState(
         onBackCompleted: () -> Unit,
         onBackCancelled: () -> Unit,
     ) {
-        onHandler(BackHandlerScope(enabled, onBackCompleted, onBackCancelled))
+        onHandler(BackHandlerScope(enabled && LocalRouteBackEnabled.current, onBackCompleted, onBackCancelled))
     }
 }
 

@@ -10,6 +10,7 @@ import com.haooz.nexioui.ensureSkikoBackend
 import com.haooz.nexioui.window.ScreenCornerRadiiPx
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -111,6 +112,48 @@ class MorphReleaseContinuityTest {
                         "radius ${gesture} $rawY $edge: ${a.radiusFactor} -> ${b.radiusFactor}",
                     )
                 }
+            }
+        }
+    }
+
+    @Test
+    fun exitOvershootMovesPastTheSourceAndShrinksAroundTheVisibleCenter() {
+        val source = MorphFrame(
+            cardLeft = 60f, cardTop = 300f, cardWidth = 480f, cardHeight = 200f,
+            screenWidth = 1080f, screenHeight = 2400f, embedded = false,
+            progress = 0f, transY = 0f, scaleProgress = 0f, gesture = 0f,
+            gestureScaleBase = 1f, midOpen = false, midOpenProgress = 1f,
+            gestureActive = false, closeFromGesture = false, closing = true,
+            openHold = 0f, exitHold = 0f, edge = 2, followYRaw = 0f,
+        )
+        for (frame in listOf(
+            source,
+            source.copy(cardLeft = 800f, cardWidth = 160f, cardHeight = 720f),
+            source.copy(cardLeft = 0f, cardWidth = 1080f, exitHold = 0.2f),
+            source.copy(
+                midOpen = true, closeFromGesture = true, midOpenProgress = 0.5f,
+                holdLeftX = 200f, holdTopY = 600f, holdTransY = 0.75f,
+            ),
+        )) {
+            val rest = solveMorphFrame(frame)
+            for ((p, factor) in listOf(-0.08f to 0.97f, -0.02f to 0.98f, -0.005f to 0.995f, 0f to 1f)) {
+                val y = p * 0.3f
+                val state = solveMorphFrame(frame.copy(progress = p, scaleProgress = p, transY = y))
+                val w = frame.screenWidth * state.scale
+                val h = state.clipBottom * state.scale
+                assertEquals(frame.cardWidth * factor, w, 0.001f)
+                assertEquals(frame.cardHeight * factor, h, 0.001f)
+                assertEquals(rest.clipBottom, state.clipBottom, 0.001f)
+                val cx = frame.cardLeft + frame.cardWidth / 2f
+                val cy = frame.cardTop + frame.cardHeight / 2f
+                val dx = if (frame.midOpen) (frame.holdLeftX - frame.cardLeft) * p / frame.midOpenProgress
+                    else (frame.screenWidth / 2f - cx) * p
+                val dy = if (frame.midOpen) (frame.holdTopY - frame.cardTop) * y / frame.holdTransY
+                    else (frame.screenHeight / 2f - cy) * y
+                val left = state.translationX + state.anchorX * frame.screenWidth * (1f - state.scale)
+                val top = state.translationY + frame.screenHeight / 2f * (1f - state.scale)
+                assertEquals(cx + dx, left + w / 2f, 0.001f)
+                assertEquals(cy + dy, top + h / 2f, 0.001f)
             }
         }
     }

@@ -27,7 +27,7 @@ class MorphFrameGoldenTest {
         assertEquals(GOLDEN_SOLVE, hash)
     }
 
-    /** 提交回卡片那一段（`midOpen && closing`）是唯一允许单独调手感的区域，其余帧必须原样。 */
+    /** 单独锁定提交回卡片以外的帧，包含打断展开后的跟手锚点。 */
     @Test
     fun solveMatchesGoldenOutsideMidOpenClose() {
         var hash = SEED
@@ -218,7 +218,7 @@ private fun clipFields(state: MorphAnimState): List<Float> {
     }
 }
 
-private const val GOLDEN_SOLVE = 8209317216481774949L
-private const val GOLDEN_OTHER = -997204461146629275L
-private const val GOLDEN_CLIP = -4317466628296185556L
-private const val GOLDEN_CLOSE_Y = -647828035155359253L
+private const val GOLDEN_SOLVE = -3232464698967687643L
+private const val GOLDEN_OTHER = -8195046677502670811L
+private const val GOLDEN_CLIP = -1408346122112857791L
+private const val GOLDEN_CLOSE_Y = 3139966598472045515L

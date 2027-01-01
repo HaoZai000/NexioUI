@@ -88,8 +88,11 @@ fun ExitPassthrough(
                     if (!liveNow && activeNow) {
                         exitLayer.record { this@drawWithContent.drawContent() }
                         recorded[0] = true
+                        // 交接首帧已录完子树，直接重放，避免详情页再画一遍。
+                        drawLayer(exitLayer)
+                    } else {
+                        drawContent()
                     }
-                    drawContent()
                 },
             ) {
                 content()

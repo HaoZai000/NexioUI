@@ -111,7 +111,7 @@ fun LiveMirroredMorphBackdrop(
                     if (recording.value) {
                         if (!covered()) {
                             liveLayer.record { this@drawWithContent.drawContent() }
-                            if (!mirrorReady) drawContent()
+                            if (!mirrorReady) drawLayer(liveLayer)
                         }
                     } else {
                         drawContent()
@@ -142,8 +142,8 @@ fun LiveMirroredMorphBackdrop(
         ) {
             if (covered() || !mirrorReady) return@Canvas
             val factor = shrink().coerceIn(0f, 1f)
-            val radius = blurRadiusPx()
-            if (factor >= 1f && radius <= 0.01f) return@Canvas
+            // 缩小后镜像只依赖比例，模糊半径的变化留给外层 graphicsLayer。
+            if (factor >= 1f && blurRadiusPx() <= 0.01f) return@Canvas
 
             drawRect(backgroundColor)
             val source = liveLayer.size

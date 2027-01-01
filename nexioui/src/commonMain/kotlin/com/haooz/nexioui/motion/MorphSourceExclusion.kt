@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -430,73 +431,60 @@ class MorphSourceExclusions {
         return true
     }
 
-    /** 聚合并行背景缩放。 */
-    internal fun aggregateScale(self: MorphParticipant, raw: Float): Float {
-        var best = raw
-        for (i in participants.indices) {
-            val other = participants[i]
-            if (other === self || !other.contributesToBackdrop()) continue
-            val value = other.effectiveScale()
-            if (value < best) best = value
+    // 少量卡片直接读取。更多层时共享两次扫描，层序变化才重建索引。
+    private val stack = derivedStateOf { participants.sortedByDescending { it.order } }
+    private val backdrop = derivedStateOf { parallelBackdrops(stack.value) }
+
+    private fun shared(self: MorphParticipant): LayerBackdrop? =
+        if (participants.size > 4) backdrop.value[self] else null
+
+    private inline fun others(
+        self: MorphParticipant,
+        aboveOnly: Boolean = false,
+        read: (MorphParticipant) -> Unit,
+    ) {
+        val layers = participants.toList()
+        for (i in layers.indices) {
+            val other = layers[i]
+            if (other === self || (aboveOnly && other.order <= self.order)) continue
+            if (other.contributesToBackdrop()) read(other)
         }
+    }
+
+    internal fun aggregateScale(self: MorphParticipant, raw: Float): Float {
+        shared(self)?.let { return minOf(raw, it.scale) }
+        var best = raw
+        others(self) { best = minOf(best, it.effectiveScale()) }
         return best
     }
 
     internal fun aggregateBlur(self: MorphParticipant, raw: Float): Float {
+        shared(self)?.let { return maxOf(raw, it.blur) }
         var best = raw
-        for (i in participants.indices) {
-            val other = participants[i]
-            if (other === self || !other.contributesToBackdrop()) continue
-            val value = other.effectiveBlur()
-            if (value > best) best = value
-        }
+        others(self) { best = maxOf(best, it.effectiveBlur()) }
         return best
     }
 
     internal fun aggregateDim(self: MorphParticipant, raw: Float): Float {
+        shared(self)?.let { return maxOf(raw, it.dim) }
         var best = raw
-        for (i in participants.indices) {
-            val other = participants[i]
-            if (other === self || !other.contributesToBackdrop()) continue
-            val value = other.effectiveDim()
-            if (value > best) best = value
-        }
+        others(self) { best = maxOf(best, it.effectiveDim()) }
         return best
     }
 
-    /** 其他并行形变的聚合背景缩放。 */
-    internal fun otherScale(self: MorphParticipant): Float {
-        var best = 1f
-        for (i in participants.indices) {
-            val other = participants[i]
-            if (other === self || !other.contributesToBackdrop()) continue
-            val value = other.effectiveScale()
-            if (value < best) best = value
-        }
-        return best
-    }
+    internal fun otherScale(self: MorphParticipant): Float = aggregateScale(self, 1f)
 
-    /** 更高层仍在覆盖的并行形变模糊进度（含落定后继续参与背景的浮层）。 */
     internal fun aboveBlur(self: MorphParticipant): Float {
+        shared(self)?.let { return it.aboveBlur }
         var best = 0f
-        for (i in participants.indices) {
-            val other = participants[i]
-            if (other.order <= self.order || !other.contributesToBackdrop()) continue
-            val value = other.effectiveBlur()
-            if (value > best) best = value
-        }
+        others(self, aboveOnly = true) { best = maxOf(best, it.effectiveBlur()) }
         return best
     }
 
-    /** 更高层仍在覆盖的并行形变压暗透明度（含落定后继续参与背景的浮层）。 */
     internal fun aboveDim(self: MorphParticipant): Float {
+        shared(self)?.let { return it.aboveDim }
         var best = 0f
-        for (i in participants.indices) {
-            val other = participants[i]
-            if (other.order <= self.order || !other.contributesToBackdrop()) continue
-            val value = other.effectiveDim()
-            if (value > best) best = value
-        }
+        others(self, aboveOnly = true) { best = maxOf(best, it.effectiveDim()) }
         return best
     }
 
@@ -530,6 +518,53 @@ class MorphSourceExclusions {
         excluded = emptySet()
         invalidateChanged(previous, emptySet())
     }
+}
+
+/** 每层只读其他层的贡献，自身的原始值由调用方合并。 */
+private class LayerBackdrop(
+    val aboveScale: Float,
+    val aboveBlur: Float,
+    val aboveDim: Float,
+    var scale: Float,
+    var blur: Float,
+    var dim: Float,
+)
+
+/** 从上到下记录遮挡，再从下到上合并下层。每层只采样一次。 */
+private fun parallelBackdrops(layers: List<MorphParticipant>): Map<MorphParticipant, LayerBackdrop> {
+    val result = HashMap<MorphParticipant, LayerBackdrop>(layers.size)
+    var scale = 1f
+    var blur = 0f
+    var dim = 0f
+    for (layer in layers) {
+        val active = layer.contributesToBackdrop()
+        val value = LayerBackdrop(
+            scale, blur, dim,
+            if (active) layer.effectiveScale() else 1f,
+            if (active) layer.effectiveBlur() else 0f,
+            if (active) layer.effectiveDim() else 0f,
+        )
+        result[layer] = value
+        scale = minOf(scale, value.scale)
+        blur = maxOf(blur, value.blur)
+        dim = maxOf(dim, value.dim)
+    }
+    scale = 1f
+    blur = 0f
+    dim = 0f
+    for (i in layers.indices.reversed()) {
+        val value = result.getValue(layers[i])
+        val ownScale = value.scale
+        val ownBlur = value.blur
+        val ownDim = value.dim
+        value.scale = minOf(value.aboveScale, scale)
+        value.blur = maxOf(value.aboveBlur, blur)
+        value.dim = maxOf(value.aboveDim, dim)
+        scale = minOf(scale, ownScale)
+        blur = maxOf(blur, ownBlur)
+        dim = maxOf(dim, ownDim)
+    }
+    return result
 }
 
 /** 形变参与者的最小状态。 */

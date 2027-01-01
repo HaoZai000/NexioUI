@@ -28,26 +28,21 @@ class ParallelMorphSession<T> internal constructor(
     var exiting by mutableStateOf(false)
         internal set
 
-    /**
-     * 当前形变控制器。`rememberMorphTransition` 每次重组返回新包装实例，但内部状态稳定；
-     * [attachMorph] 按 `state` 判等写入，避免自触发重组。
-     */
+    /** 当前形变控制器，同一状态的包装无需重复写入。 */
     var morph by mutableStateOf<MorphTransition?>(null)
         internal set
 
-    /** 会话被续开时用于置顶。 */
     internal var onReopened: (() -> Unit)? = null
+    private val reopenListener: () -> Unit = {
+        exiting = false
+        onReopened?.invoke()
+    }
 
     fun attachMorph(morph: MorphTransition) {
-        val listener: () -> Unit = {
-            exiting = false
-            onReopened?.invoke()
-        }
         val previous = this.morph
+        if (previous === morph) return
         if (previous?.state !== morph.state) this.morph = morph
-        // 新旧包装都保留监听：旧实例仍可能留在会话上供状态读取。
-        morph.reopenListener = listener
-        if (previous != null && previous !== morph) previous.reopenListener = listener
+        morph.reopenListener = reopenListener
     }
 }
 
@@ -86,8 +81,7 @@ class ParallelMorphCoordinator<T> internal constructor(
                 session.sourceIds.any { it in sourceIds }
         }
         if (revivable != null) {
-            promoteSession(revivable)
-            revivable.exiting = false
+            // 由续开监听统一更新退出标志并置顶。
             revivable.morph?.reopen()
             return revivable
         }
@@ -119,6 +113,7 @@ class ParallelMorphCoordinator<T> internal constructor(
     /** 移除已退出的会话。 */
     fun onExitFinished(session: ParallelMorphSession<T>) {
         if (!sessions.remove(session)) return
+        session.onReopened = null
         onSessionRemoved(session)
         if (sessions.isEmpty()) hasSessions = false
     }
